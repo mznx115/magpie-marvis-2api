@@ -84,7 +84,8 @@ function accounts() {
 async function servedModel(acct, slot) {
   const res = await fetch(`${BASE_V1}/chat/completions`, {
     method: "POST",
-    headers: await llmHeaders(acct, { scene: "preload_summary", agentTag: "auto_discovery" }),
+    headers: await llmHeaders(acct, { scene: "preload_summary", agentTag: "auto_discovery", model: slot }),
+      // ⚠ bus_info.model 必须与 body.model 一字不差，否则 403 4100404（2026-12-17 实测）
     body: JSON.stringify({
       model: slot,
       stream: true,

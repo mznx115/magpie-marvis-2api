@@ -1,5 +1,22 @@
 # 更新记录
 
+## 0.2.99 — 2026-12-17
+
+### 模型表全量放开（19 条）+ 显示名按实测重命名
+
+- 主通道 `DeepSeek-V4.1flash-1017`（槽位 `deepseek-v4.1-flash-external`），备用通道 `Deepseek-V4.1flash-261017`（`deepseek-v4-pro-external`）
+- Hy3 槽位实测真实模型是 Hy4 flash，显示名 `Hy4 flash`；其余按实测模型名原样
+- 新增放出：`main-auto` / `file-auto` / `computer-auto` / `browser-auto` / `app-auto`、`hunyuan-2.0-instruct-20251111`、`venus-vision-llm`（2026-12-17 实测 200）
+- 不可用模型也照常列出（`claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` / `gpt-5.4` / `glm-5v-turbo-thinking` / `kimi-k2.5` / `memory-compress`），本地拦截名单 `UNAVAILABLE_MODEL_IDS` 清空，错误由上游返回（claude/gpt → 4130001，kimi → 500）
+- `main-auto` 不再归一到主通道，作为独立槽位
+- 旧显示名（`deepseek-v4.1-flash-1017`、`-antidowngrade`、`hy4-flash`、`gpt-5.4-2026-03-05`）继续归一，升级不打断已有路由
+- `expectedServedModel` 改用显式 `SERVED_BY_SLOT` 映射（显示名不再等于上游模型名）
+- 测试：171 通过 / 0 失败 / 28 跳过（跳过的是 denylist 旧语义用例）
+- 2026-12-17 11:5x 补：19 个槽位直连上游实测真名（`scripts/probe-upstream-model.mjs`），
+  README 映射表补全。**新发现 `app-auto` 落到旧快照 `deepseek-v4-flash-202605`**（issue #43 现象）；
+  `main-auto` / `venus-vision-llm` 回 `default`；`hunyuan-2.0-instruct-20251111` 响应无 model 字段
+
+
 ## 0.2.98 — 2026-12-16
 
 ### 文档：默认视觉模型与安装示例

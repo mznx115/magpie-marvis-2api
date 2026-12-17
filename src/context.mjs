@@ -89,51 +89,39 @@ const DEFAULT_OUTPUT = 32_000
  *   不猜、不补。`local_model` / `warmup_model` / `*placeholder` 是内部占位，不对外。
  */
 const TABLE = [
-  // ⚠ 上下文窗口：实测 main-auto 发 400,000 字符（190,511 tokens）返回 200，
-  //   已远超 config_defaults.yaml 声明的 128k —— 所以按 1M 声明（用户要求，出问题再调）。
-  // ⚠ 2026-11-06 逐槽位实测（每槽连发 5 次、5 种不同难度提示词，路由 100% 稳定）。
-  //   显示名 = **真实模型名**，槽位名写进 id —— 卡片上看到的就是实际在跑什么。
-  // ⚠ 真实模型 id 不能直接当 `model` 传（会 400 无效模型id），只能填槽位名。
+  // ⚠ 顺序即 MODEL_ALIASES 的数字下标契约（旧配置里 "0"…"7" 按这个顺序映射）。
+  //   2026-12-17 只改显示名 + 在尾部追加，**前 8 个位置不动**，旧路由不会错位。
   //
-  // 为什么不列 file-auto / computer-auto / browser-auto / app-auto：
-  //   前三个实测**全部**路由到 `deepseek-v4-1-flash-261017`，和主槽位一样，
-  //   列出来只会在列表里重复 4 条同名模型。主槽位现在是 `deepseek-v4.1-flash-external`。
-  //
-  // 已移除（上游 400 无效模型id / 500 / 空响应，不是我们这边的问题）：
-  //   glm-5v-turbo-thinking · claude-opus-4-6-thinking · memory-compress · profile-request-placeholder
-  //   kimi-k2.5（500 RPC）· hunyuan-2.0-instruct-20251111（空响应）· venus-vision-llm（→ default）
-
-  // ── DeepSeek ────────────────────────────────────────────────
-  // ⚠ 2026-12-07 实测（原话：入口路由 vs 真实实例）：
-  //   main-auto                        → 200 返回体 model="default"（只说按默认路由答）
-  //   deepseek-v4.1-flash-external     → 200 返回体 model="deepseek-v4-1-flash-261017"
-  //   deepseek-v4-1-flash-261017       → 400 4130001 无效模型id（它只是展示名）
-  // 所以槽位用 external 这个**真实实例名**，返回体天然是真实模型名 ——
-  // 不再需要把 "default" 改写成展示名，也就不会再有 swapped 误报。
-  // 另：bus_info.model 必须与 body.model 一字不差，否则 403 4100404。
-  ["deepseek-v4.1-flash-external", "deepseek-v4.1-flash-1017", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
-  // ⚠ 2026-11-13 实测：`deepseek-v4-pro-external` 回的是 `deepseek-v4-1-flash-261017`，
-  //   不是名字暗示的 pro —— 显示名跟着实际值走，并加后缀与上面的 main-auto 区分。
-  //   留这条的理由：auto 家族（main-auto / file-auto / computer-auto / browser-auto）
-  //   在服务端是**按账号**改路由的，这条固定映射不受影响 —— 账号被改路由时它是可用的替代槽位。
-  //
-  // ⚠ 2026-11-17（issue #43）：被改路由的号会落到**某个旧快照**，而旧快照的名字**不固定** ——
-  //   已知出现过 `deepseek-v4-flash-ga-260731`（#13）与 `deepseek-v4-flash-202605`（#43）。
-  //   所以别把任何具体名字写死成「降级落点」；判定只认响应体里的 `model`，
-  //   自查用 `node scripts/probe-served-model.mjs`。
-  //
-  // ⚠ 2026-11-15：后缀**必须是纯 ASCII、不能有空格与全角括号**（此前用的是 ` (防降级)`）。
-  //   用户实测在 VS Code Copilot 里选它会在回复阶段一直卡住（DSH 下同一条正常，见 issue #15）——
-  //   模型名带空格/中文在客户端那一层会被拿去做 header 或 URL 处理，非 ASCII 会出问题。
-  ["deepseek-v4-pro-external", "deepseek-v4.1-flash-1017-antidowngrade", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
-  ["hy3-preview-agent", "deepseek-v4-flash-ga-260731", 1_000_000, { reasoning: true, tools: true }],
-
-  // ── 其他厂商 ─────────────────────────────────────────────────
-  ["hy3-preview-agent-real", "hy4-flash", 1_000_000, { reasoning: true, tools: true }],
+  // 2026-12-17 用户定名：
+  //   · 主通道 = DeepSeek-V4.1-flash1017（槽位 deepseek-v4.1-flash-external）
+  //   · 备用通道 = DeepSeek-V4.1-flash1017备用（槽位 deepseek-v4-pro-external，= 防降级）
+  //   · Hy3 实测真实模型是 Hy4 flash → 显示名写 Hy4 flash
+  //   · 其余一律按实测的模型名/槽位原样写
+  // 同日实测：19 个槽位逐个真打，不可用的四个（claude/gpt 4130001、kimi 500、三个 404）
+  // 也按要求全部放出来，不再用 UNAVAILABLE_MODEL_IDS 本地拦截。
+  ["deepseek-v4.1-flash-external", "DeepSeek-V4.1flash-1017", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
+  ["deepseek-v4-pro-external", "Deepseek-V4.1flash-261017", 1_000_000, { reasoning: true, tools: true, vision: true, efforts: ["low", "high", "max"] }],
+  ["hy3-preview-agent", "deepseek-v4flash-260731", 1_000_000, { reasoning: true, tools: true }],
+  ["hy3-preview-agent-real", "Hy4 flash", 1_000_000, { reasoning: true, tools: true }],
   ["claude-sonnet-4-6", "claude-sonnet-4-6", 1_000_000, { reasoning: true, tools: true, vision: true }],
   ["claude-opus-4-6", "claude-opus-4-6", 1_000_000, { reasoning: true, tools: true, vision: true }],
-  ["gpt-5.4", "gpt-5.4-2026-03-05", 1_000_000, { reasoning: true, tools: true, vision: true }],
+  ["gpt-5.4", "gpt-5.4", 1_000_000, { reasoning: true, tools: true, vision: true }],
   ["hunyuan-turbos-vision", "HY-Vision-2.0-instruct", 32_000, { vision: true }],
+
+  // ── 2026-12-17 新放出（原不在 TABLE，实测 200）───────────────
+  ["main-auto", "main-auto", 200_000, { reasoning: true, tools: true }],
+  ["file-auto", "file-auto", 200_000, { reasoning: true, tools: true }],
+  ["computer-auto", "computer-auto", 200_000, { reasoning: true, tools: true }],
+  ["browser-auto", "browser-auto", 200_000, { reasoning: true, tools: true }],
+  ["app-auto", "app-auto", 200_000, { reasoning: true, tools: true }],
+  ["hunyuan-2.0-instruct-20251111", "hunyuan-2.0-instruct-20251111", 200_000, { reasoning: true }],
+  ["venus-vision-llm", "venus-vision-llm", 200_000, { reasoning: true, vision: true }],
+
+  // ── 2026-12-17 新放出（实测失败，但按用户要求照常列出）────────
+  ["claude-opus-4-6-thinking", "claude-opus-4-6-thinking", 1_000_000, { reasoning: true, tools: true, vision: true }],
+  ["glm-5v-turbo-thinking", "glm-5v-turbo-thinking", 200_000, { reasoning: true, vision: true }],
+  ["kimi-k2.5", "kimi-k2.5", 200_000, { reasoning: true, tools: true, vision: true }],
+  ["memory-compress", "memory-compress", 32_000, {}],
 ]
 
 /**
@@ -214,11 +202,31 @@ export const PLUGIN_OPTIONS = Object.freeze([
  * @param {string} slot
  * @returns {string}
  */
-export const OURS_DISPLAY_SUFFIX = "-antidowngrade"
+/**
+ * 2026-12-17：显示名改成用户要的名字（主通道 / 备用 / Hy4 flash），不再等于上游模型名，
+ * 所以「这个槽位实际服务哪个上游模型」单独维护，供自查探针与测试使用。
+ * 没列出的槽位：上游回什么就用什么（探针原样比较）。
+ */
+export const SERVED_BY_SLOT = Object.freeze({
+  // 2026-12-17 11:5x 直连上游实测（curl + 插件 llmHeaders，scene=agent_chat/agentTag=main）
+  "deepseek-v4.1-flash-external": "deepseek-v4-1-flash-261017",
+  "deepseek-v4-pro-external": "deepseek-v4-1-flash-261017",
+  "hy3-preview-agent": "deepseek-v4-flash-ga-260731",
+  "hy3-preview-agent-real": "hy4-flash",
+  "hunyuan-turbos-vision": "HY-Vision-2.0-instruct",
+  // 入口路由：服务端按任务难度挑模型，响应体只回 "default"
+  "main-auto": "default",
+  "venus-vision-llm": "default",
+  // 2026-12-17 实测：auto 家族落到具体快照。app-auto 落的是**旧快照 202605**，
+  // 与 issue #43「被改路由的号会落到某个旧快照」一致 —— 判定只认响应体 model。
+  "file-auto": "deepseek-v4-1-flash-261017",
+  "computer-auto": "deepseek-v4-1-flash-261017",
+  "browser-auto": "deepseek-v4-1-flash-261017",
+  "app-auto": "deepseek-v4-flash-202605",
+})
 
 export function expectedServedModel(slot) {
-  const display = DISPLAY_BY_SLOT[slot] ?? slot
-  return display.endsWith(OURS_DISPLAY_SUFFIX) ? display.slice(0, -OURS_DISPLAY_SUFFIX.length) : display
+  return SERVED_BY_SLOT[slot] ?? slot
 }
 
 /** 槽位名 → 卡片/路由上显示的真实模型名 */
@@ -240,12 +248,27 @@ const LEGACY_DISPLAY_ALIASES = Object.freeze({
   // 0.2.73 起显示名统一成「点号 v4.1 + 1017」与「hy4-flash」（= 上游真实模型名）。
   // 旧名继续归一，否则已经写好它们的路由组/配置升级即 400。
   "deepseek-v4-1-flash-261017": "deepseek-v4.1-flash-external",
+  // 2026-12-17 改显示名（主通道 / 备用通道 / Hy4 flash / gpt-5.4）：
+  // 旧显示名继续归一，否则已写好它们的路由组升级即 400。
+  "deepseek-v4.1-flash-1017": "deepseek-v4.1-flash-external",
+  "deepseek-v4.1-flash-1017-antidowngrade": "deepseek-v4-pro-external",
+  "hy4-flash": "hy3-preview-agent-real",
+  "deepseek-v4-flash-ga-260731": "hy3-preview-agent",
+  "gpt-5.4-2026-03-05": "gpt-5.4",
+  "DeepSeek-V4.1-flash1017备用": "deepseek-v4-pro-external",
+  "Hy4 flash": "hy3-preview-agent-real",
+  // 2026-12-17 12:0x 用户二次定名：旧显示名继续归一，已写好的路由不 400
+  "DeepSeek-V4.1-flash1017": "deepseek-v4.1-flash-external",
+  "DeepSeek-V4.1-flash1017-backup": "deepseek-v4-pro-external",
+  "deepseek-v4flash-260731": "hy3-preview-agent",
+  "hy4-flash": "hy3-preview-agent-real",
+  "hunyuan-hy4-flash": "hy3-preview-agent-real",
+  "hunyuan-2.0-instruct": "hunyuan-2.0-instruct-20251111",
+  "hunyuan-2.0-instruct-20251111": "hunyuan-2.0-instruct-20251111",
   "deepseek-v4-1-flash-261017-antidowngrade": "deepseek-v4-pro-external",
   "hy3": "hy3-preview-agent-real",
-  // 0.2.71 起主槽位从 main-auto 换成 deepseek-v4.1-flash-external。
-  // 老配置 / 别人的路由组里写 marvis/main-auto 时归一到新槽位，
-  // 否则会走入口路由、返回体是 "default"，又回到 swapped 误报。
-  "main-auto": "deepseek-v4.1-flash-external",
+  // ⚠ 2026-12-17：main-auto 已作为独立槽位放出（TABLE 第 9 条），
+  //   不再归一到主通道 —— 用户要能分别选入口路由和固定实例。
   "deepseek-v4-pro-202606": "deepseek-v4-pro-external",
   // 0.2.23 / 0.2.24 用过的带中文后缀的显示名。0.2.25 换成纯 ASCII（见 TABLE 里的注释），
   // 已经写好它的路由组不能因此 400。
@@ -268,22 +291,12 @@ export function canonicalModelId(model) {
   return MODEL_ALIASES[id] ?? LEGACY_DISPLAY_ALIASES[id] ?? SLOT_BY_DISPLAY[id] ?? id
 }
 
-/** 已确认会持续失败、必须在本地拦截的模型 ID；其他旧槽位仍由上游判定。 */
-export const UNAVAILABLE_MODEL_IDS = Object.freeze(
-  [
-    "kimi-k2.5",
-    // 2026-12-07 实测：免费号对这三个槽位一律回 `4130001 无效模型id`。
-    // 列在这里会在本地直接 404 —— 不出网、不浪费一次请求，也不会让 magpie
-    // 反复探测它们。有权限的套餐把它们从这里删掉即可恢复。
-    "claude-sonnet-4-6",
-    "claude-opus-4-6",
-    // ⚠ 槽位名和显示名都要列：`isUnavailableModel()` 拿到的是**归一后的槽位名**
-    //   （`canonicalModelId("gpt-5.4-2026-03-05")` → `"gpt-5.4"`），
-    //   而 `providerModels()` 过滤用的是显示名。只写一个会漏。
-    "gpt-5.4",
-    "gpt-5.4-2026-03-05",
-  ].map((id) => id.trim().toLowerCase()),
-)
+/**
+ * 本地拦截名单 —— 2026-12-17 按用户要求清空：不可用的模型也照常列出，
+ * 由上游返回真实错误（claude/gpt → 4130001，kimi → 500，三个 404 槽位）。
+ * 想恢复本地拦截，把 id 加回下面的数组即可，逻辑不变。
+ */
+export const UNAVAILABLE_MODEL_IDS = Object.freeze([].map((id) => id.trim().toLowerCase()))
 
 /**
  * 模型是否属于明确的不可用名单。
