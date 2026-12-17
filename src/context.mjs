@@ -122,6 +122,11 @@ const TABLE = [
   ["glm-5v-turbo-thinking", "glm-5v-turbo-thinking", 200_000, { reasoning: true, vision: true }],
   ["kimi-k2.5", "kimi-k2.5", 200_000, { reasoning: true, tools: true, vision: true }],
   ["memory-compress", "memory-compress", 32_000, {}],
+
+  // ── 2026-12-17 17:3x 补漏：妖火用户说的「deepseek 那个 official」就是它
+  //    实测上游 200，返回体 model 字段是 "deepseek-v4.1-flash-official"（不带日期，
+  //    所以无法从响应判断是 1017 还是 1214；官方通道名就是这个）。
+  ["deepseek-v4.1-flash-official", "deepseek-v4.1-flash-official", 1_000_000, { reasoning: true, tools: true, vision: true }],
 ]
 
 /**
@@ -223,6 +228,7 @@ export const SERVED_BY_SLOT = Object.freeze({
   "computer-auto": "deepseek-v4-1-flash-261017",
   "browser-auto": "deepseek-v4-1-flash-261017",
   "app-auto": "deepseek-v4-flash-202605",
+  "deepseek-v4.1-flash-official": "deepseek-v4.1-flash-official",
 })
 
 export function expectedServedModel(slot) {

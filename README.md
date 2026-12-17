@@ -243,6 +243,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 | `gpt-5.4` | 同名 | 4130001 |
 | `glm-5v-turbo-thinking` / `memory-compress` | 同名 | 4130001 |
 | `kimi-k2.5` | 同名 | 5104002（RPC 报错） |
+| `deepseek-v4.1-flash-official` | 同名 | `deepseek-v4.1-flash-official`（官方通道，上游不回日期版本） |
 
 **复现方法**（2026-12-17 定稿）：用插件自己的 `llmHeaders()` 生成请求头，再交给 **curl** 发 —
 关键不是 TLS 栈，而是 `scene: "agent_chat"` + `agentTag: "main"`（用 `preload_summary` /

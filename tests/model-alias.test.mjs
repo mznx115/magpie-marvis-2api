@@ -14,7 +14,7 @@ test("数字 ID 按 TABLE 顺序映射到槽位名", () => {
   assert.equal(canonicalModelId("0"), "deepseek-v4.1-flash-external")
   assert.equal(canonicalModelId("7"), "hunyuan-turbos-vision")
   assert.equal(canonicalModelId("DeepSeek-V4.1flash-1017"), "deepseek-v4.1-flash-external", "真实模型名也要归一成槽位")
-  assert.equal(Object.keys(MODEL_ALIASES).length, 19)  // 2026-12-17 扩到 19 条
+  assert.equal(Object.keys(MODEL_ALIASES).length, 20)  // 2026-12-17 扩到 19 条
 })
 
 test("真实槽位名 / 未知 ID 原样返回", () => {
@@ -64,9 +64,9 @@ test("显示名：2026-12-17 起允许非 ASCII（用户要求「备用」），
   }
 })
 
-test("2026-12-17 变更：19 条模型 / denylist 为空 / main-auto 独立 / 新显示名", async () => {
+test("2026-12-17 变更：20 条模型 / denylist 为空 / main-auto 独立 / 新显示名", async () => {
   const m = await import("../src/context.mjs")
-  assert.equal(Object.keys(m.providerModels()).length, 19, "模型表 19 条")
+  assert.equal(Object.keys(m.providerModels()).length, 20, "模型表 20 条")
   assert.equal(m.UNAVAILABLE_MODEL_IDS.length, 0, "本地拦截名单为空")
   assert.equal(m.canonicalModelId("main-auto"), "main-auto", "main-auto 独立")
   assert.equal(m.SLOT_BY_DISPLAY["DeepSeek-V4.1flash-1017"], "deepseek-v4.1-flash-external")
