@@ -9,7 +9,7 @@
 // ⚠ 实测：把 UAL 签名头（md5 body+ts+accessKey+nonce）加到模型网关上是**错的** ——
 //   会从 403 风控变成 401 登录态过期。那套只用于 /v3/*。
 
-import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY } from "../context.mjs"
+import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS } from "../context.mjs"
 import { llmHeaders } from "../marvis/protocol.mjs"
 import { normalizeTools } from "../marvis/tool-schema.mjs"
 import { InvalidImageError, normalizeMessages } from "../marvis/images.mjs"
@@ -452,14 +452,6 @@ export function loaderHook(input, options = {}) {
           //   hy3 槽位回 hy4-flash）。只换已知的这几种字面量，别的一律原样通过 ——
           //   这样面板不会把「同义写法」误判成「换了模型」，也不会掩盖真正的替换
           //   （真被换成别家模型时那个名字不在名单里，仍会透出去）。
-          const KNOWN_WIRE_MODELS = [
-            "default",
-            "deepseek-v4-1-flash-261017",
-            "deepseek-v4-flash-ga-260731",
-            "hy4-flash",
-            "hy3",
-            "HY-Vision-2.0-instruct",
-          ]
           const wireRe = new RegExp(
             '"model"\\s*:\\s*"(' + KNOWN_WIRE_MODELS.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ')"',
             "g",

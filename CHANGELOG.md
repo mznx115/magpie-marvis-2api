@@ -1,5 +1,18 @@
 # 更新记录
 
+## 0.3.1 — 2026-12-18
+
+### 上游返回的 model 名会变 —— 跟着同步
+
+- 2026-12-18 实测：上游把 `deepseek-v4.1-flash-external` 的响应 `model` 从
+  `deepseek-v4-1-flash-261017` 改成了槽位名本身；`hy3-preview-agent` 从
+  `deepseek-v4-flash-ga-260731` 改成 `deepseek-v4-flash-volcengine`；`app-auto` 落点也变了
+- `SERVED_BY_SLOT` 更新到 12-18 实测值；`KNOWN_WIRE_MODELS`（回显替换名单）改为
+  从 `SERVED_BY_SLOT` 动态派生 —— 上游再改名只改一处，不再漏
+- 新增 `scripts/sync-served.mjs`：重新探测全部槽位并同步 `SERVED_BY_SLOT`
+  （`--write` 才写回；无变化时输出 nochange）
+- 修复：显示名与上游返回名不再是「已知别名」时，面板会把正常请求误判成 moved（现在不会）
+
 ## 0.3.0 — 2026-12-17（2026-12-18 补文档）
 
 ### 新增 `deepseek-v4.1-flash-official`

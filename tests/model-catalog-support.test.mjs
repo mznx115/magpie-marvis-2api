@@ -234,9 +234,11 @@ test("非推理模型不凭空声明 variants", () => {
 // ─────────────────────────────────────────────────────────────
 
 test("expectedServedModel：按 SERVED_BY_SLOT 给出上游真实模型名，未知槽位原样返回", () => {
-  assert.equal(expectedServedModel("deepseek-v4.1-flash-external"), "deepseek-v4-1-flash-261017")
-  assert.equal(expectedServedModel("deepseek-v4-pro-external"), "deepseek-v4-1-flash-261017")
-  assert.equal(expectedServedModel("hy3-preview-agent"), "deepseek-v4-flash-ga-260731")
+  // 2026-12-18 上游改名后的值（以后改了跑 scripts/sync-served.mjs 并同步这里）
+  assert.equal(expectedServedModel("deepseek-v4.1-flash-external"), "deepseek-v4.1-flash-external")
+  assert.equal(expectedServedModel("deepseek-v4-pro-external"), "deepseek-v4.1-flash-external")
+  assert.equal(expectedServedModel("hy3-preview-agent"), "deepseek-v4-flash-volcengine")
   assert.equal(expectedServedModel("hy3-preview-agent-real"), "hy4-flash")
+  assert.equal(expectedServedModel("deepseek-v4.1-flash-official"), "deepseek-v4.1-flash-official")
   assert.equal(expectedServedModel("not-a-slot"), "not-a-slot")
 })

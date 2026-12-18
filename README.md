@@ -269,18 +269,18 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 
 | 对外显示名（你看到的） | 插件发给上游的 `model`（槽位） | 上游返回的真实模型（2026-12-17 实测） |
 |---|---|---|
-| `DeepSeek-V4.1flash-1017` | `deepseek-v4.1-flash-external` | `deepseek-v4-1-flash-261017` |
-| `Deepseek-V4.1flash-261017` | `deepseek-v4-pro-external` | `deepseek-v4-1-flash-261017` |
-| `deepseek-v4flash-260731` | `hy3-preview-agent` | `deepseek-v4-flash-ga-260731` |
+| `DeepSeek-V4.1flash-1017` | `deepseek-v4.1-flash-external` | `deepseek-v4.1-flash-external` |
+| `Deepseek-V4.1flash-261017` | `deepseek-v4-pro-external` | `deepseek-v4.1-flash-external` |
+| `deepseek-v4flash-260731` | `hy3-preview-agent` | `deepseek-v4-flash-volcengine` |
 | `Hy4 flash` | `hy3-preview-agent-real` | `hy4-flash` |
 | `HY-Vision-2.0-instruct` | `hunyuan-turbos-vision` | `HY-Vision-2.0-instruct` |
 | `hunyuan-2.0-instruct-20251111` | 同名 | 响应体**没有** `model` 字段（可用，回 Hello） |
-| `venus-vision-llm` | 同名 | `default`（入口路由，不报具体模型） |
+| `venus-vision-llm` | 同名 | `server:279790`（12-18 实测） |
 | `main-auto` | 同名 | `default` |
-| `file-auto` | 同名 | `deepseek-v4-1-flash-261017` |
-| `computer-auto` | 同名 | `deepseek-v4-1-flash-261017` |
-| `browser-auto` | 同名 | `deepseek-v4-1-flash-261017` |
-| `app-auto` | 同名 | **`deepseek-v4-flash-202605`**（旧快照，见 issue #43：被改路由的号会落到某个旧快照） |
+| `file-auto` | 同名 | `deepseek-v4.1-flash-external` |
+| `computer-auto` | 同名 | `deepseek-v4.1-flash-external` |
+| `browser-auto` | 同名 | `deepseek-v4.1-flash-external` |
+| `app-auto` | 同名 | `deepseek-v4.1-flash-official`（12-18 实测；12-17 曾落到旧快照 deepseek-v4-flash-202605） |
 | `claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` | 同名 | 4130001 无效模型id（免费号无权限） |
 | `gpt-5.4` | 同名 | 4130001 |
 | `glm-5v-turbo-thinking` / `memory-compress` | 同名 | 4130001 |

@@ -213,23 +213,33 @@ export const PLUGIN_OPTIONS = Object.freeze([
  * 没列出的槽位：上游回什么就用什么（探针原样比较）。
  */
 export const SERVED_BY_SLOT = Object.freeze({
-  // 2026-12-17 11:5x 直连上游实测（curl + 插件 llmHeaders，scene=agent_chat/agentTag=main）
-  "deepseek-v4.1-flash-external": "deepseek-v4-1-flash-261017",
-  "deepseek-v4-pro-external": "deepseek-v4-1-flash-261017",
-  "hy3-preview-agent": "deepseek-v4-flash-ga-260731",
+  // 2026-12-18 22:2x 直连上游实测（上游会改返回的 model 名；改了就跑 scripts/sync-served.mjs）
+  "deepseek-v4.1-flash-external": "deepseek-v4.1-flash-external",
+  "deepseek-v4-pro-external": "deepseek-v4.1-flash-external",
+  "hy3-preview-agent": "deepseek-v4-flash-volcengine",
   "hy3-preview-agent-real": "hy4-flash",
   "hunyuan-turbos-vision": "HY-Vision-2.0-instruct",
   // 入口路由：服务端按任务难度挑模型，响应体只回 "default"
   "main-auto": "default",
-  "venus-vision-llm": "default",
-  // 2026-12-17 实测：auto 家族落到具体快照。app-auto 落的是**旧快照 202605**，
-  // 与 issue #43「被改路由的号会落到某个旧快照」一致 —— 判定只认响应体 model。
-  "file-auto": "deepseek-v4-1-flash-261017",
-  "computer-auto": "deepseek-v4-1-flash-261017",
-  "browser-auto": "deepseek-v4-1-flash-261017",
-  "app-auto": "deepseek-v4-flash-202605",
+  "venus-vision-llm": "server:279790",
+  // auto 家族（2026-12-18 实测）
+  "file-auto": "deepseek-v4.1-flash-external",
+  "computer-auto": "deepseek-v4.1-flash-external",
+  "browser-auto": "deepseek-v4.1-flash-external",
+  "app-auto": "deepseek-v4.1-flash-official",
   "deepseek-v4.1-flash-official": "deepseek-v4.1-flash-official",
 })
+
+/**
+ * 响应 `model` 里会被回显成「请求的模型名」的上游字面量。
+ * 从 SERVED_BY_SLOT 的值动态派生 —— 上游改一次名，只需跑 scripts/sync-served.mjs，
+ * 不用再手动改这个名单（2026-12-18：上游把 external 槽位从 deepseek-v4-1-flash-261017
+ * 改成了槽位名本身，hy3-preview-agent 从 ga-260731 改成 deepseek-v4-flash-volcengine，
+ * 当时的静态名单没跟上，面板就把它们误判成 moved）。
+ */
+export const KNOWN_WIRE_MODELS = Object.freeze(
+  Array.from(new Set(["default", "hy3", ...Object.values(SERVED_BY_SLOT)].filter(Boolean))),
+)
 
 export function expectedServedModel(slot) {
   return SERVED_BY_SLOT[slot] ?? slot
