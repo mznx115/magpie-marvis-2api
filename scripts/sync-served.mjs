@@ -14,6 +14,7 @@
 //   HOME=/opt/magpie  MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
 import { readFileSync, writeFileSync } from "node:fs"
 import { fileURLToPath } from "node:url"
+import { homedir } from "node:os"
 import { dirname, join } from "node:path"
 import crypto from "node:crypto"
 import { execFileSync } from "node:child_process"
@@ -31,7 +32,7 @@ if (si >= 0) {
   slots = String(raw || "").split(",").map((s) => s.trim()).filter(Boolean)
 }
 
-const cfgDir = process.env.MAGPIE_CONFIG || `${process.env.HOME || ""}/.config/magpie`
+const cfgDir = process.env.MAGPIE_CONFIG || join(process.env.HOME || homedir(), ".config", "magpie")
 const auth = JSON.parse(readFileSync(`${cfgDir}/plugin-auth.json`, "utf8"))
 const key = Object.keys(auth).find((k) => k.startsWith("marvis#") && !auth[k].off)
 const v = auth[key]
@@ -93,3 +94,4 @@ const today = new Date().toISOString().slice(0, 10)
 const block = `export const SERVED_BY_SLOT = Object.freeze({\n  // ${today} 由 scripts/sync-served.mjs 自动同步（上游改返回的 model 名时重跑）\n${lines}\n`
 writeFileSync(CTX, s.slice(0, start) + block + s.slice(end))
 console.log("已写入", CTX, "→ 记得重启 magpie 生效")
+console.log("SYNC_WRITTEN")

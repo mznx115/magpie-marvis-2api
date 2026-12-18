@@ -1,5 +1,14 @@
 # 更新记录
 
+## 0.3.3 — 2026-12-18
+
+### 上游名同步的 Windows 支持 + 路径修正
+
+- `deploy/windows/marvis-sync-served.ps1`：跑 `sync-served.mjs --write`，有改动就重启名字含 magpie 的 Windows 服务
+- `deploy/windows/install-task.ps1`：注册每天 06:30 / 18:30 的任务计划程序任务
+- `sync-served.mjs` / `probe-upstream-model.mjs`：配置目录改用 `os.homedir()`（Windows 下没有 `$HOME`）
+- `sync-served.mjs` 写回后额外打印 `SYNC_WRITTEN`（ASCII 标记，给 .ps1 判断用）
+
 ## 0.3.2 — 2026-12-18
 
 ### 上游名同步的定时器（systemd，服务器自己盯）

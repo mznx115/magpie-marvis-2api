@@ -304,9 +304,20 @@ HOME=/opt/magpie MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey \
 node scripts/sync-served.mjs --write    # 探测全部槽位 → 写回 SERVED_BY_SLOT → 重启 magpie
 ```
 
-`KNOWN_WIRE_MODELS` 从 `SERVED_BY_SLOT` 动态派生，不用另改。服务器上可装
-`deploy/systemd/marvis-sync-served.{service,timer}` 每 6 小时自动跑一次
-（见 `scripts/sync-served-cron.sh`）。
+`KNOWN_WIRE_MODELS` 从 `SERVED_BY_SLOT` 动态派生，不用另改。
+
+**让服务器自己定时盯**（改了名字 → 写回 → 重启 magpie）：
+
+```bash
+# Linux / systemd（每 6 小时 00/06/12/18:30）
+cp deploy/systemd/marvis-sync-served.{service,timer} /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now marvis-sync-served.timer
+# 日志 /var/log/marvis-sync-served.log
+
+# Windows（任务计划程序，每天 06:30 / 18:30；管理员 PowerShell）
+powershell -ExecutionPolicy Bypass -File deploy\windows\install-task.ps1
+# 日志 %TEMP%\marvis-sync-served.log；脚本会 Restart-Service 名字含 magpie 的服务
+```
 
 **不能当 `model` 传的**（400 `4130001 无效模型id`）：
 `deepseek-v4-1-flash-261017`（连字符版只是展示名）、`deepseek-v4-flash-ga-260731`、
