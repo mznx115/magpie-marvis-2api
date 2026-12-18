@@ -1,5 +1,14 @@
 # 更新记录
 
+## 0.3.4 — 2026-12-18
+
+### Linux / Windows 定时同步说明补全 + 配置目录自动找
+
+- `scripts/sync-served-cron.sh`：不再硬编码 `/opt/magpie-marvis-2api` / `HOME=/opt/magpie` / 日志路径
+  （插件目录从脚本位置推；配置目录自动找；`MARVIS_SYNC_LOG` / `MAGPIE_CONFIG` 可覆盖）
+- `sync-served.mjs` / `probe-upstream-model.mjs`：配置目录候选搜索（`$HOME`、`homedir`、`%APPDATA%`、`%LOCALAPPDATA%`）
+- README：Linux（systemd）与 Windows（任务计划程序）安装步骤逐条写清（含卸载、日志、覆盖变量）
+
 ## 0.3.3 — 2026-12-18
 
 ### 上游名同步的 Windows 支持 + 路径修正

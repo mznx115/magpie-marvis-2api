@@ -1,5 +1,5 @@
 // 用插件自己的 llmHeaders 生成请求头，再交给 curl 发请求（curl 的 TLS 指纹与真实客户端一致）
-import { readFileSync } from "node:fs"
+import { readFileSync, existsSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 import crypto from "node:crypto"
@@ -9,7 +9,14 @@ import { BASE_V1 } from "../src/context.mjs"
 
 const SLOTS = process.argv.slice(2)
 
-const cfgDir = process.env.MAGPIE_CONFIG || join(process.env.HOME || homedir(), ".config", "magpie")
+const CFG_CANDIDATES = [
+  process.env.MAGPIE_CONFIG,
+  join(process.env.HOME || homedir(), ".config", "magpie"),
+  join(homedir(), ".config", "magpie"),
+  process.env.APPDATA ? join(process.env.APPDATA, "magpie") : null,
+  process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "magpie") : null,
+]
+const cfgDir = CFG_CANDIDATES.find((d) => d && existsSync(join(d, "plugin-auth.json"))) || CFG_CANDIDATES[0]
 const auth = JSON.parse(readFileSync(`${cfgDir}/plugin-auth.json`, "utf8"))
 const key = Object.keys(auth).find((k) => k.startsWith("marvis#") && !auth[k].off)
 const v = auth[key]

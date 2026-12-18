@@ -306,18 +306,46 @@ node scripts/sync-served.mjs --write    # 探测全部槽位 → 写回 SERVED_B
 
 `KNOWN_WIRE_MODELS` 从 `SERVED_BY_SLOT` 动态派生，不用另改。
 
-**让服务器自己定时盯**（改了名字 → 写回 → 重启 magpie）：
+**让服务器自己定时盯**（改了名字 → 写回 → 重启 magpie）。
+
+下面 `<插件目录>`：zip 解到 `/opt/magpie-marvis-2api` 的就是它；用 `magpie plugin add`
+装的在 `~/.config/magpie/plugins/node_modules/magpie-marvis-2api`。
+
+**Linux（systemd timer，每 6 小时 00/06/12/18:30）**
 
 ```bash
-# Linux / systemd（每 6 小时 00/06/12/18:30）
+cd <插件目录>
+# ① 不在 /opt/magpie-marvis-2api 的话，先改 service 里的路径
+sed -i "s#/opt/magpie-marvis-2api#$(pwd)#" deploy/systemd/marvis-sync-served.service
+# ② 装 unit
 cp deploy/systemd/marvis-sync-served.{service,timer} /etc/systemd/system/
-systemctl daemon-reload && systemctl enable --now marvis-sync-served.timer
-# 日志 /var/log/marvis-sync-served.log
-
-# Windows（任务计划程序，每天 06:30 / 18:30；管理员 PowerShell）
-powershell -ExecutionPolicy Bypass -File deploy\windows\install-task.ps1
-# 日志 %TEMP%\marvis-sync-served.log；脚本会 Restart-Service 名字含 magpie 的服务
+systemctl daemon-reload
+systemctl enable --now marvis-sync-served.timer
+systemctl list-timers marvis-sync-served.timer      # 看下次触发时间
+/opt/magpie-marvis-2api/scripts/sync-served-cron.sh # 也可以手动跑一次
 ```
+
+- 日志 `/var/log/marvis-sync-served.log`
+- 脚本会自己找 magpie 配置目录（`$HOME/.config/magpie`、`/opt/magpie/.config/magpie`）；
+  都不对就在 service 里加 `Environment=MAGPIE_CONFIG=/…/magpie`
+- 日志写到别处：`Environment=MARVIS_SYNC_LOG=/path/to/log`
+
+**Windows（任务计划程序，每天 06:30 / 18:30，管理员 PowerShell）**
+
+```powershell
+cd <插件目录>
+powershell -ExecutionPolicy Bypass -File deploy\windows\install-task.ps1
+#   可选参数： -Root <插件目录>   -Times "06:30","18:30"
+Get-ScheduledTask -TaskName "MarvisSyncServed_*"    # 看已注册
+Start-ScheduledTask -TaskName "MarvisSyncServed_0630"  # 立刻试一次
+```
+
+- 任务名 `MarvisSyncServed_0630` / `MarvisSyncServed_1830`
+- 日志 `%TEMP%\marvis-sync-served.log`
+- 有变化时脚本 `Restart-Service` 名字/显示名含 magpie 的 Windows 服务
+- 配置目录默认 `%USERPROFILE%\.config\magpie`，也会试 `%APPDATA%\magpie`、`%LOCALAPPDATA%\magpie`；
+  都不对就用环境变量 `MAGPIE_CONFIG` 指定
+- 要卸载：`Unregister-ScheduledTask -TaskName "MarvisSyncServed_0630"`（和 `_1830`）
 
 **不能当 `model` 传的**（400 `4130001 无效模型id`）：
 `deepseek-v4-1-flash-261017`（连字符版只是展示名）、`deepseek-v4-flash-ga-260731`、

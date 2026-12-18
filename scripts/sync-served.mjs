@@ -12,7 +12,7 @@
 //
 // 需要的环境（与 scripts/probe-upstream-model.mjs 一样）：
 //   HOME=/opt/magpie  MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
-import { readFileSync, writeFileSync } from "node:fs"
+import { readFileSync, writeFileSync, existsSync } from "node:fs"
 import { fileURLToPath } from "node:url"
 import { homedir } from "node:os"
 import { dirname, join } from "node:path"
@@ -32,7 +32,14 @@ if (si >= 0) {
   slots = String(raw || "").split(",").map((s) => s.trim()).filter(Boolean)
 }
 
-const cfgDir = process.env.MAGPIE_CONFIG || join(process.env.HOME || homedir(), ".config", "magpie")
+const CFG_CANDIDATES = [
+  process.env.MAGPIE_CONFIG,
+  join(process.env.HOME || homedir(), ".config", "magpie"),
+  join(homedir(), ".config", "magpie"),
+  process.env.APPDATA ? join(process.env.APPDATA, "magpie") : null,
+  process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, "magpie") : null,
+]
+const cfgDir = CFG_CANDIDATES.find((d) => d && existsSync(join(d, "plugin-auth.json"))) || CFG_CANDIDATES[0]
 const auth = JSON.parse(readFileSync(`${cfgDir}/plugin-auth.json`, "utf8"))
 const key = Object.keys(auth).find((k) => k.startsWith("marvis#") && !auth[k].off)
 const v = auth[key]
