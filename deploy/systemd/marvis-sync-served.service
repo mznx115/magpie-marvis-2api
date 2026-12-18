@@ -1,0 +1,8 @@
+[Unit]
+Description=Marvis: sync upstream served model names (SERVED_BY_SLOT)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/magpie-marvis-2api/scripts/sync-served-cron.sh

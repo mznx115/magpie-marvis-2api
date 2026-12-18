@@ -1,0 +1,10 @@
+[Unit]
+Description=Marvis: check upstream served model names every 6 hours
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:30
+Persistent=true
+Unit=marvis-sync-served.service
+
+[Install]
+WantedBy=timers.target

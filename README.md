@@ -294,8 +294,19 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 ```bash
 cd /opt/magpie-marvis-2api
 HOME=/opt/magpie MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey \
-  node /tmp/probe_curl.mjs <槽位> [更多槽位...]
+  node scripts/probe-upstream-model.mjs <槽位> [更多槽位...]
 ```
+
+**上游返回的 model 名会变**（12-17 → 12-18 就改过一轮）。`SERVED_BY_SLOT` 过期会让面板
+把正常请求误判成 moved。同步一条命令：
+
+```bash
+node scripts/sync-served.mjs --write    # 探测全部槽位 → 写回 SERVED_BY_SLOT → 重启 magpie
+```
+
+`KNOWN_WIRE_MODELS` 从 `SERVED_BY_SLOT` 动态派生，不用另改。服务器上可装
+`deploy/systemd/marvis-sync-served.{service,timer}` 每 6 小时自动跑一次
+（见 `scripts/sync-served-cron.sh`）。
 
 **不能当 `model` 传的**（400 `4130001 无效模型id`）：
 `deepseek-v4-1-flash-261017`（连字符版只是展示名）、`deepseek-v4-flash-ga-260731`、

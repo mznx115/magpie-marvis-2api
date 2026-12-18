@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.3.2 — 2026-12-18
+
+### 上游名同步的定时器（systemd，服务器自己盯）
+
+- `scripts/sync-served-cron.sh`：跑 `sync-served.mjs --write`，有改动就 `systemctl restart magpie`，日志写 `/var/log/marvis-sync-served.log`
+- `deploy/systemd/marvis-sync-served.{service,timer}`：每 6 小时（00/06/12/18:30）触发一次
+- 装法：`cp deploy/systemd/marvis-sync-served.* /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now marvis-sync-served.timer`
+
 ## 0.3.1 — 2026-12-18
 
 ### 上游返回的 model 名会变 —— 跟着同步
