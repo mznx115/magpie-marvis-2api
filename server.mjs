@@ -13,12 +13,16 @@ import { readFileSync, writeFileSync, renameSync } from "node:fs"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 import { randomUUID } from "node:crypto"
+import { createRequire } from "node:module"
 
 const [nodeMajor, nodeMinor] = process.versions.node.split(".").map(Number)
-if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 19)) {
-  console.error(`需要 Node.js ≥ 22.19（当前 ${process.version}）。`)
+if (nodeMajor < 16 || (nodeMajor === 16 && nodeMinor < 20)) {
+  console.error(`需要 Node.js ≥ 16.20（当前 ${process.version}）。`)
   process.exit(1)
 }
+
+// Node 16 没有全局 fetch / Response / Headers / TransformStream，补上；Node 18+ 是空操作
+createRequire(import.meta.url)("./src/web-globals.cjs")
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 // 设备指纹缓存与账号文件同目录（插件原先把缓存写在 magpie 配置目录）
@@ -699,6 +703,13 @@ export async function startServer({
     server.listen(port, host, () => resolvePromise())
   })
 
+  // Node 16 没有 closeAllConnections：自己记 socket，关闭时一起断掉（否则 keep-alive 要等 5 秒）
+  const sockets = new Set()
+  server.on("connection", (socket) => {
+    sockets.add(socket)
+    socket.on("close", () => sockets.delete(socket))
+  })
+
   // 后台到期续期（微信 token 只有 2 小时）
   const timer = setInterval(() => {
     const accounts = readAccounts()
@@ -728,6 +739,7 @@ export async function startServer({
       new Promise((resolvePromise) => {
         clearInterval(timer)
         server.close(() => resolvePromise())
+        for (const socket of sockets) socket.destroy()
         server.closeAllConnections?.()
       }),
   }

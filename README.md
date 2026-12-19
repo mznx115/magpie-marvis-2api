@@ -58,12 +58,14 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 
 ## 独立运行（不需要 magpie）
 
-需要 Node.js ≥ 22.19，零第三方依赖：
+需要 Node.js ≥ 16.20。Node 16 运行前先 `npm install`（由 `undici` 垫片补齐 `fetch` / `Response` / `TransformStream` 等全局）；Node 18+ 自带这些全局，无需安装依赖。
 
 ```bash
 node server.mjs                 # 默认 http://127.0.0.1:8787
 PORT=9000 HOST=0.0.0.0 node server.mjs
 ```
+
+> 本分支（`node16`）是 Node.js 16 兼容分支：与 `main` 的差别只有 `src/web-globals.cjs` 全局垫片、`tests/node16-test-shim.cjs`（Node 16 的 `test.skip` 垫片）、`undici@5` 依赖、`engines` 与启动版本检查；核心协议与网关逻辑和 `main` 相同。
 
 - 管理页：`http://127.0.0.1:8787/` —— 登录（QQ / 微信，支持「粘贴回调地址」）、查看/删除账号、刷新额度。
 - 账号文件：同目录 `accounts.json`（与 magpie `plugin-auth` 同一格式，多账号 `marvis1` / `marvis2` …；含登录凭据，不要提交到 git）。
