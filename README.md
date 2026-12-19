@@ -56,6 +56,21 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 > ⚠ **别用 `.tgz` 装**：`magpie plugin add xxx.tgz` 会报
 > `exports no OpenCode plugin function`（它把压缩包当 JS 模块读了）。
 
+## 独立运行（不需要 magpie）
+
+需要 Node.js ≥ 22.19，零第三方依赖：
+
+```bash
+node server.mjs                 # 默认 http://127.0.0.1:8787
+PORT=9000 HOST=0.0.0.0 node server.mjs
+```
+
+- 管理页：`http://127.0.0.1:8787/` —— 登录（QQ / 微信，支持「粘贴回调地址」）、查看/删除账号、刷新额度。
+- 账号文件：同目录 `accounts.json`（与 magpie `plugin-auth` 同一格式，多账号 `marvis1` / `marvis2` …；含登录凭据，不要提交到 git）。
+- OpenAI 兼容接口：Base URL `http://127.0.0.1:8787/v1`，`GET /v1/models`、`POST /v1/chat/completions`（流式 / 工具调用 / 图片与插件一致），API Key 随便填。
+- 多账号按额度占用最低优先选号；401 自动续期重试、额度用完自动换号；每号并发上限 2。
+- 环境变量：`PORT`、`HOST`（默认只监听本机；设 `0.0.0.0` 即对外暴露，注意没有鉴权）、`MARVIS_ACCOUNTS`（自定义账号文件路径）。
+
 ## 它能给你什么
 
 | | |

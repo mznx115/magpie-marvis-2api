@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marvis 网关管理</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f5f6f8; --card: #fff; --text: #1c1f23; --muted: #6b7280; --line: #e5e7eb;
+    --primary: #2563eb; --primary-ink: #fff; --ok: #16a34a; --warn: #d97706; --bad: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f1115; --card: #171a21; --text: #e5e7eb; --muted: #9ca3af; --line: #2a2f3a; --primary: #3b82f6; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.55 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 0 0 14px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .between { justify-content: space-between; }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 12.5px; }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+  .chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 9px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  .empty { color: var(--muted); padding: 18px 8px; text-align: center; }
+  .bar { width: 150px; height: 7px; border-radius: 99px; background: var(--line); overflow: hidden; margin: 5px 0 3px; }
+  .bar > i { display: block; height: 100%; background: var(--primary); border-radius: 99px; }
+  .bar > i.hot { background: var(--warn); }
+  .bar > i.full { background: var(--bad); }
+  .muted { color: var(--muted); font-size: 12px; }
+  .tag { display: inline-block; font-size: 11.5px; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--line); margin-right: 4px; }
+  .tag.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .tag.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .tag.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+  button, select, input, textarea { font: inherit; color: inherit; }
+  button { background: var(--primary); color: var(--primary-ink); border: 0; border-radius: 7px; padding: 7px 14px; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--text); border: 1px solid var(--line); }
+  button.danger { background: transparent; color: var(--bad); border: 1px solid color-mix(in srgb, var(--bad) 45%, transparent); padding: 4px 10px; font-size: 12.5px; }
+  button:disabled { opacity: .55; cursor: default; }
+  select, input[type=text], textarea { background: var(--card); border: 1px solid var(--line); border-radius: 7px; padding: 7px 10px; }
+  textarea { width: 100%; min-height: 64px; resize: vertical; }
+  a { color: var(--primary); }
+  .login-panel { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--line); display: none; }
+  .login-panel.on { display: block; }
+  .login-panel pre { white-space: pre-wrap; margin: 0 0 10px; color: var(--muted); font: inherit; }
+  .toast { position: fixed; right: 18px; bottom: 18px; max-width: 420px; padding: 10px 14px; border-radius: 8px; background: #111827; color: #fff; box-shadow: 0 8px 30px rgba(0,0,0,.25); opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; z-index: 10; }
+  .toast.on { opacity: 1; transform: none; }
+  .toast.bad { background: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Marvis 网关管理</h1>
+  <p class="sub">账号文件：<span class="mono" id="filePath">accounts.json</span> · 兼容 OpenAI 接口 <span class="mono" id="baseUrl"></span></p>
+
+  <section class="card">
+    <div class="row between">
+      <h2 style="margin:0">模型</h2>
+    </div>
+    <div class="chips" id="models"><span class="muted">加载中…</span></div>
+  </section>
+
+  <section class="card">
+    <div class="row between" style="margin-bottom:12px">
+      <h2 style="margin:0">账号</h2>
+      <button class="secondary" id="refreshQuota">刷新额度</button>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead>
+          <tr>
+            <th>名称</th>
+            <th>账号</th>
+            <th>登录方式</th>
+            <th>到期时间</th>
+            <th>今日额度</th>
+            <th>操作</th>
+          </tr>
+        </thead>
+        <tbody id="accounts">
+          <tr><td colspan="6" class="empty">加载中…</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>添加账号（登录）</h2>
+    <div class="row">
+      <select id="loginMethod"></select>
+      <input type="text" id="accountName" placeholder="账号名（留空自动 marvis1 / marvis2…）" style="width:240px">
+      <button id="startLogin">开始登录</button>
+    </div>
+    <div class="login-panel" id="loginPanel">
+      <pre id="loginInstructions"></pre>
+      <div class="row" id="pasteRow" style="display:none; align-items:stretch; flex-direction:column">
+        <div class="row">
+          <a id="authLink" target="_blank" rel="noreferrer">在新标签页打开授权页</a>
+          <span class="muted">登录完成后，把地址栏里那条 <code>…marvis_oauth?code=…&amp;state=…</code> 整条复制到下面</span>
+        </div>
+        <textarea id="pasteInput" placeholder="粘贴完整的回调地址…"></textarea>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button id="completeLogin">完成登录</button>
+        <span class="muted" id="loginStatus"></span>
+      </div>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s)
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+
+let toastTimer = null
+function toast(message, bad = false) {
+  const el = $("#toast")
+  el.textContent = message
+  el.className = "toast on" + (bad ? " bad" : "")
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => (el.className = "toast" + (bad ? " bad" : "")), 4200)
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options)
+  const data = await res.json().catch(() => ({}))
+  if (!res.ok) throw new Error(data?.error?.message ?? data?.error ?? `HTTP ${res.status}`)
+  return data
+}
+
+function fmtTime(ms) {
+  if (!ms) return "—"
+  const d = new Date(ms)
+  if (Number.isNaN(d.getTime())) return "—"
+  const pad = (n) => String(n).padStart(2, "0")
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+
+function loginTypeLabel(t) {
+  return t === "1" ? "QQ" : t === "2" ? "微信" : t ? `类型 ${esc(t)}` : "—"
+}
+
+function quotaCell(q, exhausted) {
+  if (!q) return '<span class="muted">未读取</span>'
+  if (q.error) return `<span class="tag bad">失败</span><span class="muted">${esc(q.error)}</span>`
+  const used = Number(q.used)
+  const pct = Number.isFinite(used) ? Math.max(0, Math.min(100, used)) : 0
+  const cls = pct >= 100 ? "full" : pct >= 80 ? "hot" : ""
+  const reset = q.resetsAt ? `<div class="muted">重置：${esc(fmtTime(Date.parse(q.resetsAt)))}</div>` : ""
+  return `
+    <div class="bar"><i class="${cls}" style="width:${pct}%"></i></div>
+    <div>${esc(q.display || "—")}</div>
+    <div class="muted">已用 ${Number.isFinite(used) ? used.toFixed(1) + "%" : "—"}${exhausted ? " · 今日额度已用完" : ""}</div>
+    ${reset}`
+}
+
+function statusTags(a) {
+  const tags = []
+  if (!a.ready) tags.push('<span class="tag bad">配置不完整</span>')
+  else if (a.expired) tags.push('<span class="tag bad">需重新登录</span>')
+  else if (a.exhausted) tags.push('<span class="tag warn">额度用完</span>')
+  else if (a.error) tags.push('<span class="tag warn">异常</span>')
+  else tags.push('<span class="tag ok">可用</span>')
+  if (a.error) tags.push(`<div class="muted" style="margin-top:4px">${esc(a.error)}</div>`)
+  return tags.join("")
+}
+
+async function loadModels() {
+  try {
+    const data = await api("/v1/models")
+    $("#models").innerHTML = data.data.map((m) => `<span class="chip" title="${esc(m.id)}">${esc(m.id)}</span>`).join("") ||
+      '<span class="muted">无</span>'
+  } catch (err) {
+    $("#models").innerHTML = `<span class="muted">${esc(err.message)}</span>`
+  }
+}
+
+async function loadAccounts(refresh = false) {
+  const btn = $("#refreshQuota")
+  btn.disabled = true
+  try {
+    const data = await api("/api/accounts" + (refresh ? "?refresh=1" : ""))
+    $("#filePath").textContent = data.file || "accounts.json"
+    const rows = data.accounts || []
+    if (!rows.length) {
+      $("#accounts").innerHTML = '<tr><td colspan="6" class="empty">还没有账号，下面选一种方式登录</td></tr>'
+      return
+    }
+    $("#accounts").innerHTML = rows.map((a) => {
+      const title = a.accountId || a.nickname || a.name
+      const sub = a.nickname && a.accountId && a.nickname !== a.accountId ? `<div class="muted">${esc(a.nickname)}</div>` : ""
+      return `
+        <tr>
+          <td><b>${esc(a.name)}</b></td>
+          <td>${statusTags(a)}<div>${esc(title)}</div>${sub}</td>
+          <td>${loginTypeLabel(a.loginType)}</td>
+          <td>${esc(fmtTime(a.expires))}</td>
+          <td>${quotaCell(a.quota, a.exhausted)}</td>
+          <td><button class="danger" data-delete="${esc(a.name)}">删除</button></td>
+        </tr>`
+    }).join("")
+  } catch (err) {
+    $("#accounts").innerHTML = `<tr><td colspan="6" class="empty">${esc(err.message)}</td></tr>`
+  } finally {
+    btn.disabled = false
+  }
+}
+
+let pendingLogin = null
+
+async function loadLoginMethods() {
+  try {
+    const data = await api("/api/login/methods")
+    $("#loginMethod").innerHTML = data.methods
+      .map((m) => `<option value="${m.id}">${esc(m.label)}</option>`)
+      .join("")
+  } catch (err) {
+    toast(err.message, true)
+  }
+}
+
+function resetLoginPanel() {
+  pendingLogin = null
+  $("#loginPanel").classList.remove("on")
+  $("#pasteRow").style.display = "none"
+  $("#loginStatus").textContent = ""
+  $("#completeLogin").disabled = false
+  $("#completeLogin").style.display = "none"
+  $("#pasteInput").value = ""
+  $("#loginInstructions").textContent = ""
+}
+
+async function startLogin() {
+  const btn = $("#startLogin")
+  btn.disabled = true
+  try {
+    const body = {
+      method: Number($("#loginMethod").value),
+      name: $("#accountName").value.trim(),
+    }
+    const data = await api("/api/login/start", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    })
+    pendingLogin = data
+    const panel = $("#loginPanel")
+    panel.classList.add("on")
+    $("#loginInstructions").textContent = data.instructions || ""
+    if (data.mode === "paste") {
+      const link = $("#authLink")
+      if (/^https:\/\//i.test(data.url)) link.href = data.url
+      else link.removeAttribute("href")
+      $("#pasteRow").style.display = "flex"
+      $("#completeLogin").style.display = ""
+      $("#completeLogin").disabled = false
+      $("#loginStatus").textContent = "授权完成后把回调地址粘贴到上面，再点「完成登录」"
+      $("#pasteInput").focus()
+    } else {
+      $("#pasteRow").style.display = "none"
+      $("#completeLogin").style.display = "none"
+      $("#loginStatus").textContent = "正在等待登录完成…（服务端会打开隔离浏览器或读取本机 Marvis）"
+      await completeLogin("")
+    }
+  } catch (err) {
+    toast(err.message, true)
+  } finally {
+    btn.disabled = false
+  }
+}
+
+async function completeLogin(paste) {
+  if (!pendingLogin) return
+  const btn = $("#completeLogin")
+  btn.disabled = true
+  const status = $("#loginStatus")
+  status.textContent = paste ? "正在换取登录态…" : "正在等待登录完成…"
+  try {
+    const data = await api("/api/login/complete", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: pendingLogin.id, paste: paste ?? "" }),
+    })
+    toast(`已登录并保存账号 ${data.name}`)
+    $("#accountName").value = ""
+    resetLoginPanel()
+    await loadAccounts(true)
+  } catch (err) {
+    status.textContent = `登录未完成：${err.message}`
+    btn.disabled = false
+    btn.style.display = ""
+    toast(err.message, true)
+  }
+}
+
+// 事件绑定
+$("#refreshQuota").addEventListener("click", async () => {
+  await loadAccounts(true)
+  toast("额度已刷新")
+})
+$("#accounts").addEventListener("click", async (ev) => {
+  const name = ev.target?.dataset?.delete
+  if (!name) return
+  if (!confirm(`删除账号 ${name}？`)) return
+  try {
+    await api(`/api/accounts/${encodeURIComponent(name)}`, { method: "DELETE" })
+    toast(`已删除 ${name}`)
+    await loadAccounts(false)
+  } catch (err) {
+    toast(err.message, true)
+  }
+})
+$("#startLogin").addEventListener("click", startLogin)
+$("#completeLogin").addEventListener("click", () => completeLogin($("#pasteInput").value.trim()))
+$("#pasteInput").addEventListener("keydown", (ev) => {
+  if (ev.key === "Enter" && (ev.ctrlKey || ev.metaKey)) completeLogin($("#pasteInput").value.trim())
+})
+
+$("#baseUrl").textContent = `${location.origin}/v1`
+loadModels()
+loadLoginMethods()
+loadAccounts(false)
+</script>
+</body>
+</html>

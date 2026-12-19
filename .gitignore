@@ -14,3 +14,8 @@ tmp/
 # Python 字节码（参考出票服务是 Python）
 __pycache__/
 *.pyc
+
+# 独立网关的本地状态（含登录凭据 / 设备缓存，绝不进仓库）
+accounts.json
+accounts.json.tmp
+marvis-qimei-cache.json
