@@ -60,11 +60,12 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 
 | | |
 |---|---|
-| **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由 + official，都能识图）、Hy4 / Hy4 flash、Hy3 preview、HY-Vision 2.0 instruct、5 个 auto 路由、混元 / 其它 —— **共 21 个模型槽位**（Claude/GPT 三个槽位免费号无权限，照常列出、调用回 4130001；完整表见下方「模型命名」） |
+| **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由 + official，都能识图）、Hy4 / Hy4 flash、Hy3 preview、HY-Vision 2.0 instruct、5 个 auto 路由、混元 / 其它 —— **共 22 个模型槽位（含 1 个文生图模型）**（Claude/GPT 三个槽位免费号无权限，照常列出、调用回 4130001；完整表见下方「模型命名」） |
 | **额度** | 一个号每天 1000 万**计费** token（缓存免费 + 输入输出五折，实际能跑 2000 万～5000 万+） |
 | **流式** | ✅ SSE 逐 token |
 | **思考** | ✅ `reasoning_content` 可见 |
 | **工具调用** | ✅ 完整 function calling |
+| **文生图** | ✅ `marvis-image`（A2A vedas.image，约 67s / 1024²，见下方「文生图」）|
 | **系统提示词** | ✅ 完全可替换（`messages[0]`） |
 
 > 如果 magpie 有全局「视觉模型」设置，建议指向 `marvis/HY-Vision-2.0-instruct`；
@@ -287,6 +288,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 | `kimi-k2.5` | 同名 | 5104002（RPC 报错） |
 | `deepseek-v4.1-flash-official` | 同名 | `deepseek-v4.1-flash-official`（官方通道，上游不回日期版本） |
 | `hy4` | 同名 | `hy4`（12-21 实测；独立模型，不是 hy4-flash） |
+| `marvis-image` | 同名（文生图，不走 /chat） | —（A2A vedas.image，见「文生图」） |
 
 **复现方法**（2026-12-17 定稿）：用插件自己的 `llmHeaders()` 生成请求头，再交给 **curl** 发 —
 关键不是 TLS 栈，而是 `scene: "agent_chat"` + `agentTag: "main"`（用 `preload_summary` /
@@ -366,6 +368,34 @@ Start-ScheduledTask -TaskName "MarvisSyncServed_0630"  # 立刻试一次
 本插件 0.2.71 起把主槽位从 `main-auto` 换成 `deepseek-v4.1-flash-external`：
 返回体天然就是真实模型名，不再需要改写 `"default"`，也不会再有 swapped 误报。
 老配置里写 `marvis/main-auto` 的会自动归一到新槽位。
+
+## 文生图（插件供图 / magpie 的「图像生成」）
+
+`marvis-image` 是**图像生成模型**（不是对话模型）：走 Marvis 的 A2A `vedas.image` 接口，
+不走 `/v1/chat/completions`。名字里的 `image` 是给 magpie 看的 —— 它按
+`DrawsID` / `ImagesAPI` 关键词把插件模型收进「设置 → 图像生成」选择器（HOOKS 十一之三）。
+
+**怎么用**
+
+1. magpie → 设置 → 模型 → **图像生成** → 选 `marvis-image`（不选不会出现入口）
+2. 调 OpenAI 兼容的 `/v1/images/generations`（或客户端里的画图按钮）：
+
+```bash
+curl -s http://127.0.0.1:3425/v1/images/generations \
+  -H "Authorization: Bearer <magpie key>" -H "Content-Type: application/json" \
+  -d '{"model":"marvis-image","prompt":"一只坐在窗台上的橘猫，水彩风","size":"1024x1024","n":1}'
+```
+
+返回标准 OpenAI images 形状：`{"created":…,"data":[{"b64_json":"…"}]}`。
+
+**边界**
+
+- 生成很慢：实测 1024×1024 约 **67 秒**（云端沙箱里跑），超时上限 300 秒 → 请求超时别设太短
+- 尺寸只认 `1024x1024` / `1024x768` 这种（写在提示词里传给上游）；`auto` 则让上游自己定
+- `n` 最多 4（逐个排队生成，时间翻倍）
+- 不支持 `images/edits`（返回 400）
+- 在**对话**里选 `marvis-image` 会得到本地 404（提示去「图像生成」里选它）
+- 依赖账号的 Marvis 权益；被风控（4100404）时返回 429
 
 ## 首行改写（供应商卡片里的两个开关）
 

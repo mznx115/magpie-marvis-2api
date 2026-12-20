@@ -132,7 +132,16 @@ const TABLE = [
   //    实测（HK，2026-12-21 05:2x）：槽位 hy4 → 200，响应体 model = "hy4"
   //    能力（社区 Marvis-proxy 实测）：识图 / 工具 / reasoning；上下文 1M 来自腾讯云 TokenHub 的 Hy4 说明
   ["hy4", "hy4", 1_000_000, { reasoning: true, tools: true, vision: true }],
+
+  // ── 2026-12-21 文生图模型（走 A2A vedas.image，不是 chat 模型）
+  //    ⚠ 名字里必须带 "image"：magpie 的 DrawsID / ImagesAPI 靠关键词把插件模型识别成「图像生成」
+  //    （HOOKS 十一之三「插件供图」）。slot 只是占位，上游文生图接口不认模型名。
+  //    在对话里选它会得到本地 404（loader 拦截，见 src/hooks/loader.mjs）。
+  ["marvis-image", "marvis-image", 8192, { imageOutput: true }],
 ]
+
+/** 图像生成模型的槽位/显示名（同一字符串）：magpie 按 id 里的 "image" 识别插件供图 */
+export const IMAGE_SLOT = "marvis-image"
 
 /**
  * 旧版存量的模型 ID 别名。
@@ -426,7 +435,7 @@ export function providerModels() {
           video: false,
           pdf: false,
         },
-        output: { text: true },
+        output: { text: true, ...(cap.imageOutput ? { image: true } : {}) },
       },
       ...(cap.reasoning && cap.efforts ? { variants: variantsOf(cap.efforts) } : {}),
       limit: { context, output: DEFAULT_OUTPUT },

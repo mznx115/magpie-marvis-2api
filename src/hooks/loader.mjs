@@ -9,8 +9,9 @@
 // ⚠ 实测：把 UAL 签名头（md5 body+ts+accessKey+nonce）加到模型网关上是**错的** ——
 //   会从 403 风控变成 401 登录态过期。那套只用于 /v3/*。
 
-import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS } from "../context.mjs"
+import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS, IMAGE_SLOT } from "../context.mjs"
 import { llmHeaders } from "../marvis/protocol.mjs"
+import { ImageError, generateImages } from "../marvis/image.mjs"
 import { normalizeTools } from "../marvis/tool-schema.mjs"
 import { InvalidImageError, normalizeMessages } from "../marvis/images.mjs"
 
@@ -272,6 +273,49 @@ function errorResponse(status, code, message, headers = {}) {
 }
 
 /**
+ * 处理 magpie 的图像生成请求（/v1/images/generations）。
+ *
+ * magpie 的 draw 把请求打到插件 baseURL + /images/generations，**经插件的 fetch**；
+ * 我们转去 Marvis 的 A2A vedas.image（见 src/marvis/image.mjs）。
+ * 响应是标准 OpenAI images 形状：{ created, data: [{ b64_json }] }。
+ * 失败按模型级 / 服务级分：缺 prompt 400、风控 429、任务失败 502、登录过期 503。
+ *
+ * @param {{ openid: string, accessToken: string, guid?: string, loginType?: string }} creds
+ * @param {RequestInit} init
+ * @param {string} url
+ */
+async function handleImageRequest(creds, init, url) {
+  if (/\/images\/edits\b/.test(url)) {
+    return errorResponse(400, "unsupported_operation", "文生图暂不支持编辑（images/edits），请用 images/generations。")
+  }
+  let body = init?.body
+  let json = null
+  if (typeof body === "string") {
+    try {
+      json = JSON.parse(body)
+    } catch {
+      /* 下面统一报错 */
+    }
+  }
+  if (!json || typeof json !== "object") {
+    return errorResponse(400, "invalid_request", "图像生成请求体不是 JSON")
+  }
+  try {
+    const images = await generateImages(creds, { prompt: json.prompt, size: json.size, n: json.n, signal: init?.signal })
+    return new Response(
+      JSON.stringify({ created: Math.floor(Date.now() / 1000), data: images.map((image) => ({ b64_json: image.base64 })) }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    )
+  } catch (err) {
+    if (err instanceof ImageError) {
+      return errorResponse(err.status, err.code, err.message)
+    }
+    if (err?.name === "AbortError") throw err
+    return errorResponse(502, "image_failed", `文生图失败：${err?.message ?? err}`)
+  }
+}
+
+/**
  * 把会被上游内容过滤拦下的身份句改写成能放行的形态。
  *
  * ⚠ 只改 system 消息**第一行**里的身份短语 —— 那是上游唯一会拦的位置；
@@ -363,6 +407,12 @@ export function loaderHook(input, options = {}) {
         // ⚠ 每次请求都现读开关：magpie 的 option() 本来就是现查的，改了立刻生效
         const firstLine = firstLineOption(input, options)
         const url = typeof target === "string" ? target : target instanceof URL ? target.href : target.url
+
+        // 文生图（插件供图）：magpie 的 draw 把 /images/generations 打到插件的 baseURL 上。
+        // 这条不走模型网关：转去 A2A vedas.image（src/marvis/image.mjs），返回 OpenAI images 形状。
+        if (/\/images\/(?:generations|edits)\b/.test(url)) {
+          return handleImageRequest(creds, init, url)
+        }
 
         // 非补全请求（/models 之类）原样放行 —— 上游没有这个端点，交给上层兜底。
         // 三种补全协议都要进来：/chat/completions、/messages（Anthropic）、/responses，
@@ -519,6 +569,10 @@ export function loaderHook(input, options = {}) {
             requestJson = json
             let changed = false
             const canonical = canonicalModelId(json.model)
+            if (canonical === IMAGE_SLOT) {
+              // 图像生成模型不能当对话模型用：本地 404（模型级错误，不打死账号）。
+              return errorResponse(404, "model_unavailable", `${IMAGE_SLOT} 是图像生成模型：请在 magpie 的「图像生成」里选它，不要用于对话。`)
+            }
             if (canonical !== json.model) {
               json.model = canonical
               changed = true
