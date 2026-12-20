@@ -65,11 +65,16 @@
   },
   "scripts": {
     "start": "node server.mjs",
+    "build:exe": "node scripts/build-exe.mjs",
     "test": "node --test",
     "check": "node scripts/check.mjs",
     "release": "node scripts/release.mjs",
     "score": "node scripts/score.mjs",
     "publish:npm": "node scripts/publish-npm.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "postject": "^1.0.0-alpha.6"
   },
   "repository": {
     "type": "git",

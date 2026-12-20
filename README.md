@@ -69,7 +69,19 @@ PORT=9000 HOST=0.0.0.0 node server.mjs
 - 账号文件：同目录 `accounts.json`（与 magpie `plugin-auth` 同一格式，多账号 `marvis1` / `marvis2` …；含登录凭据，不要提交到 git）。
 - OpenAI 兼容接口：Base URL `http://127.0.0.1:8787/v1`，`GET /v1/models`、`POST /v1/chat/completions`（流式 / 工具调用 / 图片与插件一致），API Key 随便填。
 - 多账号按额度占用最低优先选号；401 自动续期重试、额度用完自动换号；每号并发上限 2。
-- 环境变量：`PORT`、`HOST`（默认只监听本机；设 `0.0.0.0` 即对外暴露，注意没有鉴权）、`MARVIS_ACCOUNTS`（自定义账号文件路径）。
+- 环境变量：`PORT`、`HOST`（默认只监听本机；设 `0.0.0.0` 即对外暴露，注意没有鉴权）、`MARVIS_ACCOUNTS`（自定义账号文件路径）、`MARVIS_HOME`（自定义数据目录，默认是脚本/EXE 所在目录）。
+
+### 打包成单个 EXE（Node 22 官方 SEA + esbuild）
+
+```bash
+npm install          # 只装构建依赖 esbuild / postject，仅构建时需要
+npm run build:exe    # 产物：dist/marvis-gateway.exe（约 82 MB）
+```
+
+- 构建流程：esbuild 把 `server.mjs` + `src/` 打成单文件 CJS，并把 `web/admin.html`、`qimei-default.json` 内嵌；`node --experimental-sea-config` 生成 SEA blob；用 `postject` 注入当前 `node.exe` 的副本。
+- **只能在目标系统上构建**（SEA 复制的是当前平台的 node 可执行文件）；要 Windows EXE 就在 Windows 上跑。
+- 产物是单文件，不依赖 Node 或仓库其它文件；`accounts.json`、`marvis-qimei-cache.json` 默认生成在 EXE 同目录（可用 `MARVIS_ACCOUNTS` / `MARVIS_HOME` 改到可写目录，避免放在 `Program Files` 下写不进去）。
+- EXE 未签名，首次运行可能被 SmartScreen 拦；正式分发请用 `signtool` 签名。
 
 ## 它能给你什么
 

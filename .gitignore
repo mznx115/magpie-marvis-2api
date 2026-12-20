@@ -19,3 +19,6 @@ __pycache__/
 accounts.json
 accounts.json.tmp
 marvis-qimei-cache.json
+
+# 独立网关 EXE 构建产物
+dist/

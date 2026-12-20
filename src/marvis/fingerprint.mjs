@@ -22,13 +22,24 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { createRequire } from "node:module"
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 
-const require = createRequire(import.meta.url)
+// SEA 打包后没有 import.meta.url，且 native/ 放在 exe 同目录
+const IS_SEA = Boolean(process.getBuiltinModule?.("node:sea")?.isSea?.())
+const MODULE_URL = (() => {
+  try {
+    const url = import.meta.url
+    if (typeof url === "string") return url
+  } catch {
+    /* esbuild 打成 CJS 时没有 import.meta.url */
+  }
+  return pathToFileURL(process.execPath).href
+})()
+const require = createRequire(MODULE_URL)
 
-const HERE = dirname(fileURLToPath(import.meta.url))
-/** 插件根目录下的 native/ —— 可选 */
-export const NATIVE_DIR = join(HERE, "..", "..", "native")
+const HERE = IS_SEA ? dirname(process.execPath) : dirname(fileURLToPath(MODULE_URL))
+/** 插件根目录下的 native/ —— 可选（SEA 打包后在 exe 同目录 native/） */
+export const NATIVE_DIR = IS_SEA ? join(HERE, "native") : join(HERE, "..", "..", "native")
 
 /** 四个文件一起才工作（beacon_napi.node 靠同目录兄弟 DLL 动态加载） */
 const REQUIRED = ["beacon_napi.node", "qimei.dll", "beacon_sdk.dll", "beacon_wrapper.dll"]
@@ -264,8 +275,12 @@ function localQimeiEnabled() {
 let _qimeiConfig
 function qimeiConfig() {
   if (_qimeiConfig !== undefined) return _qimeiConfig
+  // esbuild 构建 EXE 时用 define 内嵌 JSON；源码运行时走磁盘文件
+  if (typeof __QIMEI_DEFAULT__ !== "undefined") return (_qimeiConfig = __QIMEI_DEFAULT__)
   try {
-    _qimeiConfig = JSON.parse(readFileSync(new URL("./qimei-default.json", import.meta.url), "utf8"))
+    _qimeiConfig = JSON.parse(
+      readFileSync(join(dirname(fileURLToPath(MODULE_URL)), "qimei-default.json"), "utf8"),
+    )
   } catch {
     _qimeiConfig = null
   }

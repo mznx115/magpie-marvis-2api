@@ -21,8 +21,20 @@ import { ualSignature } from "./protocol.mjs"
 import { expiresAtOf, ttlFor } from "./expiry.mjs"
 import { createHash } from "node:crypto"
 import { createRequire } from "node:module"
+import { pathToFileURL } from "node:url"
 
-const require = createRequire(import.meta.url)
+// esbuild 打成 CJS 时没有 import.meta.url；这里的 require 只加载 node 内建模块
+const require = createRequire(
+  (() => {
+    try {
+      const url = import.meta.url
+      if (typeof url === "string") return url
+    } catch {
+      /* 打包后没有 import.meta.url */
+    }
+    return pathToFileURL(process.execPath).href
+  })(),
+)
 
 /**
  * redirect_uri 的**基址**（不带查询串）。
