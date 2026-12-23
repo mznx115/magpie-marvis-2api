@@ -2,10 +2,63 @@
 
 ## 0.4.14 — 2026-12-23
 
-### /api/import-desktop 轮询 signin 状态
+> **本次发布 = 自 v0.3.22 起的全部变更（0.3.23 → 0.4.14 一次发出）**，并合并了社区 PR #22。逐版本明细见下方 0.3.23~0.4.13 各节。
 
-- `POST /api/import-desktop` 拿到 `plugin-signin` 的 `{id,state:"waiting"}` 后轮询 `GET api/signin/<id>`（1s × 20）
-  直到 done/failed；页面按 state 显示结果并刷新账号列表
+### 修复（社区 PR #22，@pawamamama）：「从本机 Marvis 导入」适配客户端 1.60.38
+
+- `findPids()`：`tasklist /FO CSV` 改为**逐行解析**（原全局正则会跨行把 `"Console","1"` 的会话号 1 当成 PID，多抓出 9 个假 PID）；
+  进程名表补 `MarvisHost.exe` / `sandbox_launcher.exe`
+- `parseLoginState()`：`openid=` / `accesstoken=` / `refreshtoken=` 之间**允许夹其它 cookie**（1.60.38 内存里夹着 nickname / head_img_url 等）；
+  无 `refreshtoken` 也认；`logintype` 单独匹配（缺省按 QQ）
+- `memGuid` 正则里的字面退格字符 `\x08` 改为单词边界 `\b`（原来永远匹配不到 guid）
+- 文档补：客户端 1.60.38 起由 LocalSystem 服务 `MarvisSvr` 拉起，需**管理员身份**运行 `magpie plugin login`
+- 新增 `tests/desktop-import.test.mjs`（9 条离线测试）
+
+### 风控 4100404：两个根因都修了（0.4.3 / 0.4.4）
+
+- **uskey 524（v2）被上游拒**（0.4.3）：实测「官方 524 票 + 官方设备 = 200；同设备换我们签的 524 票 = 4100404；换回 504 票 = 200」。
+  `mintUskey()` 默认改回 504（v1）；`bus_info` 空字段要省略；0.4.5 把 524 的 v2 代码整个删掉（不再保留实验版）
+- **qimei36 复用 1~2 次即被拦**（0.4.4）：上游新规「qimei 刚申请就要用上」→ 改为**每请求现申请一枚新 qimei36**
+  （随机 MAC → generateQimei → mintUskey），不再按账号缓存设备；实测连续 5 次全 200
+- 0.4.1 修：并发 4100404 时同一账号一秒内换多台设备的竞态（per-openid 单飞）
+- 0.4.2：**不再自动换设备**（只记本地冷却：10/20/40/80/120 分钟梯子，见 0.3.19/0.3.20/0.3.21/0.3.22 既有行为）
+- 0.3.23：兜底首行 `FALLBACK_FIRST_LINE` 改成官方客户端原文（`你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。…`），
+  对齐官方抓包的请求头/MarvisExt（0.3.20）、Accept-Encoding（0.3.21/0.3.22）
+
+### 设备指纹：可固定官方 QIMEI36，或每请求新申请（0.4.6 / 0.4.7 / 0.4.8）
+
+- 新环境变量 `MARVIS_QIMEI36=<36位hex>`：填了每个请求都用这枚（uskey 仍每请求现签）；不填照旧每请求新申请
+- 新插件选项 `qimei_fresh`（「每请求新 QIMEI36（备用）」，默认关）：开 = 强制每请求新申请（忽略固定值）
+- 新脚本 `scripts/get-official-qimei.ps1`：从官方客户端 `%APPDATA%\Tencent\Marvis\db\bc_0WIN06Y06DKV1IUQ_0e.db*` /
+  Cookies 读它用的 qimei36（FileShare.ReadWrite，客户端占用时也能读）
+
+### 新增页面「Marvis」（magpie.page，本地服务 127.0.0.1:3439）
+
+- **0.4.8** 页面上线（`page/` + `src/ui/qimei-service.mjs`）：大输入框填 QIMEI36 / 保存 / 清空 / 当前生效状态 + 完整说明；
+  同时**撤掉用量卡片上的「更换 QIMEI36」按钮**（`auth.action` 相关代码删掉）
+- **0.4.9** 页面改名「Marvis」；新增 **账号与余量**（读 `plugin-auth.json`/`logins.json` + 上游钱包 `/v3/marvis_get_wallet`）
+  与「登录 / 添加账号」指引
+- **0.4.10** UI 重做：白底渐变光晕 + 磨砂玻璃卡片 + 每账号一张独立卡片 + 标题下汇总（账号数/总额度/总可用）+ 不再显示 openid；
+  「打开供应商页」按钮因 magpie 桥只允许外链改为清晰步骤说明
+- **0.4.11** 一键从本机官方客户端读 QIMEI36：按钮「从本机 Marvis 客户端读取」→ `POST /api/qimei/from-official`
+  （扫描 `%APPDATA%\Tencent\Marvis` 的 beacon db / Cookies → 候选列表点选填入）
+- **0.4.12** 账号卡片：**启用/停用**按钮（经 magpie `POST /api/login/on|off`，需 `MAGPIE_WEB_KEY`）、
+  **令牌到期倒计时**（<3 天标黄、过期标红）、**今日请求统计**（calls/成功/风控/其它，读 `usage.jsonl`）、
+  **4100404 冷却剩余分钟**（读 `marvis-risk-cooldown.json`）
+- **0.4.13 / 0.4.14** 一键从本机 Marvis 客户端**导入登录态**（Windows）：`POST /api/import-desktop` →
+  magpie `POST /api/plugin-signin`（Method 2）并轮询 `GET api/signin/<id>` 直到 done/failed
+
+### 出票全部内置（0.4.10）
+
+- 插件走**本地 JS 现申请**（`freshDevicePair`：generateQimei + mintUskey），不再需要 4617 Python 出票桥
+- 3439 服务顺带提供兼容端点 `POST /uskey` + `GET /health`（形状同旧桥）
+- `pairOf()` 顺序：固定设备（面板 / 环境变量）→ 本地现申请 → 出票桥（仅显式设了 `MARVIS_USKEY_URL` 才兜底）
+
+### 模型目录（0.4.0，不兼容变更）
+
+- 关闭 6 个「免费号无权限」（上游 4130001）槽位：`claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` /
+  `gpt-5.4` / `glm-5v-turbo-thinking` / `memory-compress` → **对外 17 个模型**（原 23）；残留路由本地 404 不出网
+- 测试：204 pass / 0 fail；`scripts/check.mjs` 42 通过
 
 ## 0.4.13 — 2026-12-23
 
