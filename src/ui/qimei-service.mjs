@@ -107,20 +107,31 @@ export function startQimeiService(opts = {}) {
       } catch { /* 连接已断 */ }
     })
   })
-  srv.on("error", (e) => {
+  const port = Number(opts.port || process.env.MARVIS_PAGE_PORT || 3439)
+  let tries = 0
+  const listen = () => {
+    try {
+      srv.listen(port, "127.0.0.1")
+      srv.unref?.() // 不阻止进程退出
+    } catch (e) {
+      logErr(e)
+    }
+  }
+  const logErr = (e) => {
     try {
       console.error("[marvis] qimei 页面服务: " + String(e?.message ?? e))
     } catch { /* 没有 console 就算了 */ }
-  })
-  const port = Number(opts.port || process.env.MARVIS_PAGE_PORT || 3439)
-  try {
-    srv.listen(port, "127.0.0.1")
-    srv.unref?.() // 不阻止进程退出
-  } catch (e) {
-    try {
-      console.error("[marvis] qimei 页面服务启动失败: " + String(e?.message ?? e))
-    } catch { /* */ }
   }
+  srv.on("error", (e) => {
+    // 插件宿主初始化时会起两次（可能有并发/重启），先到的那次占着端口 —— 等一会儿再试
+    if (e?.code === "EADDRINUSE" && tries < 12) {
+      tries += 1
+      setTimeout(listen, 1500)
+      return
+    }
+    logErr(e)
+  })
+  listen()
   g.__marvisQimeiService = srv
   return srv
 }
