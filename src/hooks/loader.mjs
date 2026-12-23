@@ -798,11 +798,11 @@ function requestIdentity(bodyText) {
   } catch {
     /* 解析不了就用默认值 */
   }
-  const id = randomUUID()
+  const id = randomUUID().replace(/-/g, "")
   return {
     scene: "agent_chat",
     agentTag: "main",
-    conversationId: id,
+    conversationId: "conv_" + id,
     responseId: "resp_" + id,
     // ⚠ 必须归一：这个值会进 `Ual-Access-MarvisExt` 里的 bus_info，
     //   而上游要求 **bus_info.model 与请求体 model 一字不差**，否则 403 4100404。

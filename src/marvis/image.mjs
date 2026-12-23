@@ -145,7 +145,7 @@ function imageHeaders(acct, conversationId, mode) {
     "User-Agent": CLIENT,
     "Ual-Access-Openid": acct.openid,
     "Ual-Access-Access-Token": acct.accessToken,
-    "Ual-Access-Login-Type": acct.loginType === "WX" ? "2" : acct.loginType ?? "1",
+    "Ual-Access-Login-Type": "6",
     "Ual-Access-Guid": acct.guid ?? "",
     "Marvis-AgentTag": "file-agent",
     "Marvis-Conversation-ID": conversationId,

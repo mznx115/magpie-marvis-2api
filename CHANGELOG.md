@@ -1,5 +1,15 @@
 # 更新记录
 
+## 0.3.20 — 2026-12-23
+
+**改（请求头 / MarvisExt 对齐官方 agent_chat 抓包）**
+
+- `Ual-Access-Login-Type` 聊天请求恒为 `6`（之前发账号的 QC/1）—— 图像请求同步
+- `Ual-Access-MarvisExt`：`reqScene` 在 agent_chat 场景为 `0`（其它场景 1）；`clientVersion` 默认 `1.60.3800.870`；`osVersion` `Windows-10-10.0.20348`；补 `clientPlatform`、`clientPlatformVersion`
+- 头：补 `Ual-Access-Requestid`（= responseId）、`X-Stainless-Read-Timeout: 600.0`、`X-Stainless-Retry-Count: 0`
+- 会话 id：`conv_<32hex>` / `resp_<32hex>`（之前是裸 uuid）
+- 新增 tests/header-align.test.mjs 锁住以上取值
+
 ## 0.3.19 — 2026-12-22
 
 ### 4100404 本地冷却（设备级 fail-fast）

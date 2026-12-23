@@ -57,13 +57,15 @@ export async function marvisExt(acct, opts = {}) {
   const uskey = pair.uskey || uskeyOf(BUSINESS_ID, busInfo, acct.guid ?? "")
   return JSON.stringify({
     ...(qimei ? { qimei36: qimei } : {}),
-    osVersion: "Windows-10-10.0.26200",
+    osVersion: "Windows-10-10.0.20348",
     guid: acct.guid ?? "",
     uskey,
     nonce,
-    reqScene: 1,
+    reqScene: opts.scene === "agent_chat" ? 0 : 1,
     taskType: "user",
-    clientVersion: acct.clientVersion ?? "1.60.3300.765",
+    clientVersion: acct.clientVersion ?? "1.60.3800.870",
+    clientPlatform: "Windows",
+    clientPlatformVersion: "1.60.3800.108",
     isIoa: false,
   })
 }
@@ -89,11 +91,15 @@ export async function llmHeaders(acct, opts = {}) {
     "X-Stainless-Runtime-Version": "3.11.9",
     "X-Stainless-Async": "async:asyncio",
     "X-Stainless-Raw-Response": "true",
+    "X-Stainless-Read-Timeout": "600.0",
+    "X-Stainless-Retry-Count": "0",
     Authorization: "Bearer placeholder",
     "Ual-Access-Openid": acct.openid,
     "Ual-Access-Access-Token": acct.accessToken,
-    "Ual-Access-Login-Type": acct.loginType ?? "1",
+    // 聊天请求恒为 6（官方 agent_chat 抓包）；QQ/微信的 1/2 只用于 /v3 业务接口
+    "Ual-Access-Login-Type": "6",
     "Ual-Access-Guid": acct.guid ?? "",
+    "Ual-Access-Requestid": opts.responseId ?? "",
     "Marvis-AgentTag": opts.agentTag ?? "auto_discovery",
     "Marvis-Conversation-ID": opts.conversationId ?? "",
     "Marvis-Response-ID": opts.responseId ?? "",
