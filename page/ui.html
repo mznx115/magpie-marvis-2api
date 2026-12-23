@@ -170,6 +170,7 @@
         <span id="state"></span>
       </div>
       <div id="cand" class="row" style="margin-top:10px"></div>
+      <div class="hint" style="margin-top:8px">💡「从本机 Marvis 客户端读取」<b>仅限 Windows</b>：本机需安装并登录过官方 Marvis 客户端</div>
       <div class="now" id="now">读取中…</div>
     </div>
   </section>
@@ -243,23 +244,27 @@ async function loadQimei() {
   }
 }
 
-$("save").onclick = async () => {
-  const q = input.value.trim().toLowerCase()
+async function saveQimei(value, okText) {
+  const q = String(value || "").trim().toLowerCase()
   if (q && !/^[0-9a-f]{36}$/.test(q)) {
     say("必须是 36 位十六进制（0-9a-f），当前长度 " + q.length, "err")
-    return
+    return false
   }
   try {
     const r = await fetch("api/qimei", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ qimei36: q }) })
     const d = await r.json()
-    if (!d.ok) { say(d.error || "保存失败", "err"); return }
+    if (!d.ok) { say(d.error || "保存失败", "err"); return false }
     input.value = d.saved || ""
-    say(d.saved ? "已保存，下一个请求起生效" : "已清空：改为每请求新申请", "ok")
+    say(d.saved ? (okText || "已保存，下一个请求起生效") : "已清空：改为每请求新申请", "ok")
     await loadQimei()
+    return true
   } catch (e) {
     say("保存失败：" + e, "err")
+    return false
   }
 }
+
+$("save").onclick = async () => { await saveQimei(input.value, "已保存，下一个请求起生效") }
 
 $("clear").onclick = async () => {
   input.value = ""
@@ -277,7 +282,7 @@ $("fromOfficial").onclick = async () => {
       say(d.hint || "没找到", "err")
       return
     }
-    say("找到 " + list.length + " 枚，点一下即填入输入框（再点「保存」生效）", "ok")
+    say("找到 " + list.length + " 枚，点一下即填入并保存", "ok")
     const box = $("cand")
     box.innerHTML = ""
     for (const it of list) {
@@ -285,7 +290,7 @@ $("fromOfficial").onclick = async () => {
       b.className = "ghost small"
       b.textContent = it.qimei36
       b.title = it.file || ""
-      b.onclick = () => { input.value = it.qimei36; say("已填入，点「保存」生效", "ok") }
+      b.onclick = async () => { await saveQimei(it.qimei36, "已填入并保存，下一个请求起生效"); }
       box.appendChild(b)
     }
   } catch (e) {
@@ -304,10 +309,12 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
 }
 
+let lastAccountNames = []
 function renderAccounts(d) {
   const box = $("accounts")
   const sum = $("summary")
   const list = (d && d.accounts) || []
+  lastAccountNames = list.map((a) => String(a.name || a.key || ""))
   // 汇总：账号数 / 总额度 / 总可用
   let total = 0, avail = 0, onCount = 0, okCount = 0
   for (const a of list) {
@@ -374,7 +381,8 @@ function expiryText(ms) {
 $("importDesktop").onclick = async () => {
   const b = $("importDesktop")
   b.disabled = true
-  $("importHint").textContent = "正在读取本机 Marvis 客户端登录态（最多约 20 秒）…"
+  const beforeNames = lastAccountNames.join("|")
+  $("importHint").textContent = "正在读取本机 Marvis 客户端登录态（要扫本机 Marvis 进程内存，约 1 分钟；期间页面可继续用）…"
   try {
     const r = await fetch("api/import-desktop", { method: "POST" })
     const d = await r.json()
@@ -389,13 +397,21 @@ $("importDesktop").onclick = async () => {
       } else if (st === "failed" || res.error) {
         $("importHint").textContent = "导入失败：" + (res.error || res.message || st || "未知")
       } else {
-        $("importHint").textContent = (res.instructions || "正在读取登录态…") + "（页面会自己刷新账号，最多等 2 分钟）"
+        $("importHint").textContent = "正在读取登录态…（扫描本机 Marvis 进程内存，约 1 分钟；好了这里会自动显示，页面可继续用）"
         // 导入在 magpie 后台跑（扫 6-7 个 Marvis 进程内存，可能 1 分钟+）：每 3 秒看一次账号列表
         let tries = 0
         const timer = setInterval(async () => {
           tries += 1
           await loadAccounts()
-          if (tries >= 40) clearInterval(timer)
+          if (lastAccountNames.join("|") !== beforeNames) {
+            $("importHint").textContent = "✅ 已从本机 Marvis 导入登录态：" + (lastAccountNames.find((n) => !beforeNames.includes(n)) || lastAccountNames[0] || "")
+            clearInterval(timer)
+            return
+          }
+          if (tries >= 40) {
+            clearInterval(timer)
+            $("importHint").textContent = "还在读取…（超过 2 分钟还没好，可打开本机 Marvis 客户端确认已登录，或看 magpie 状态）"
+          }
         }, 3000)
       }
     }
