@@ -94,6 +94,90 @@ function scanOfficialQimei() {
   }
 }
 
+
+// —— 调 magpie 面板自己的 API（启用/停用账号要用）——
+// 面板鉴权：GET /?k=<MAGPIE_WEB_KEY> 会种一个登录 cookie；之后带 cookie 调 /api/*。
+//   端口：MARVIS_PANEL_URL（默认 http://127.0.0.1:3424，即 `magpie web --addr` 的地址）
+//   key ：环境变量 MAGPIE_WEB_KEY（magpie 启动时打印的链接里的 k=）；没有就报错提示
+const PANEL_AGENT = "plugin:marvis"
+let panelCookie = null
+
+function panelBase() {
+  return String(process.env.MARVIS_PANEL_URL || "http://127.0.0.1:3424").replace(/\/+$/, "")
+}
+
+async function panelLogin() {
+  if (panelCookie !== null) return panelCookie
+  const key = String(process.env.MAGPIE_WEB_KEY || "").trim()
+  if (!key) { panelCookie = ""; return "" }
+  try {
+    const r = await fetch(panelBase() + "/?k=" + encodeURIComponent(key), { redirect: "manual", signal: AbortSignal.timeout(8000) })
+    const raw = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.get("set-cookie") ? [r.headers.get("set-cookie")] : [])
+    panelCookie = raw.map((c) => c.split(";")[0]).filter(Boolean).join("; ")
+  } catch { panelCookie = "" }
+  return panelCookie
+}
+
+async function panelApi(path, body) {
+  const cookie = await panelLogin()
+  if (!cookie && body !== undefined) {
+    return { ok: false, error: "调 magpie API 需要登录 cookie：设置环境变量 MAGPIE_WEB_KEY（magpie 启动链接里的 k=）后重启 magpie" }
+  }
+  try {
+    const r = await fetch(panelBase() + "/api/" + path, {
+      method: body === undefined ? "GET" : "POST",
+      headers: { "Content-Type": "application/json", ...(cookie ? { Cookie: cookie } : {}) },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: AbortSignal.timeout(15000),
+      redirect: "manual",
+    })
+    const text = await r.text()
+    let data = null
+    try { data = text ? JSON.parse(text) : null } catch { /* 非 JSON */ }
+    if (!r.ok) {
+      const err = (data && (data.error || data.message)) || text.slice(0, 160) || `HTTP ${r.status}`
+      return { ok: false, error: String(err).slice(0, 200) }
+    }
+    return { ok: true, data }
+  } catch (e) {
+    return { ok: false, error: String(e?.message ?? e).slice(0, 200) }
+  }
+}
+
+/** 今日 marvis 请求统计：{calls, ok, risk, other}（读 <config>/usage.jsonl） */
+function statsToday(name) {
+  const out = { calls: 0, ok: 0, risk: 0, other: 0 }
+  try {
+    const d0 = new Date()
+    const today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`
+    const file = join(configDir(), "usage.jsonl")
+    const lines = readFileSync(file, "utf8").split("\n")
+    for (const line of lines) {
+      if (!line || line.indexOf("marvis") < 0) continue
+      let r
+      try { r = JSON.parse(line) } catch { continue }
+      if (r.provider !== "marvis") continue
+      if (r.providerAccount !== name) continue
+      if (!String(r.t || "").startsWith(today)) continue  // 注意：t 是本地时区 ISO，跨小时边界差异可忽略
+      out.calls += 1
+      if (r.status === 200 || r.status === 201) out.ok += 1
+      else if (r.status === 429 && /4100404|风控/.test(String(r.err || ""))) out.risk += 1
+      else out.other += 1
+    }
+  } catch { /* 没有 usage.jsonl 就算了 */ }
+  return out
+}
+
+/** 本地 4100404 冷却剩余毫秒（按 openid） */
+function readCooldowns() {
+  try {
+    const d = JSON.parse(readFileSync(join(configDir(), "marvis-risk-cooldown.json"), "utf8"))
+    return d && typeof d === "object" ? d : {}
+  } catch {
+    return {}
+  }
+}
+
 /** 账号列表 + 额度（magpie 的 plugin-auth.json / logins.json + 上游钱包） */
 async function accountsPayload() {
   const auth = readJsonSafe(join(configDir(), "plugin-auth.json")) || {}
@@ -103,6 +187,7 @@ async function accountsPayload() {
   if (Array.isArray(logins)) {
     for (const e of logins) if (e && e.agent === "plugin:marvis") onByUser.set(String(e.user || ""), e.on === true)
   }
+  const cooldowns = readCooldowns()
   const out = []
   for (const [key, v] of Object.entries(auth)) {
     if (!key.startsWith("marvis")) continue
@@ -116,17 +201,22 @@ async function accountsPayload() {
     }
     const name = String(v?.accountId ?? meta.nickname ?? key)
     const expires = Number(v?.expires) || 0
+    const cd = cooldowns[openid] || null
+    const cdLeft = cd && Number(cd.until) > Date.now() ? Number(cd.until) - Date.now() : 0
     out.push({
       key,
       name,
       nickname: String(meta.nickname ?? ""),
-      openid8: openid.slice(0, 8),
       loginType: String(meta.loginType ?? ""),
       expiresAt: expires ? new Date(expires).toISOString() : "",
+      expiresInMs: expires ? expires - Date.now() : null,
       enabled: onByUser.get(name) === true,
       usage: await walletOf(acct),
+      stats: statsToday(name),
+      cooldown: { leftMs: cdLeft, step: cd ? Number(cd.step) || 0 : 0, until: cd ? Number(cd.until) : 0 },
     })
   }
+  out.sort((a, b) => Number(b.enabled) - Number(a.enabled))
   return { accounts: out, resetAt: nextResetAt(), now: new Date().toISOString() }
 }
 
@@ -245,6 +335,19 @@ async function handle(req, res) {
     } catch (e) {
       sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
     }
+    return
+  }
+
+  // 启用/停用账号：POST /api/account/toggle {"user":"账号2","on":true|false}
+  // 走 magpie 自己的 POST /api/login/on|off（跟面板里点那个圆点一样）。
+  if (req.method === "POST" && path === "/api/account/toggle") {
+    let body = {}
+    try { body = JSON.parse((await readBody(req)) || "{}") } catch { /* */ }
+    const user = String(body?.user || "").trim()
+    const on = body?.on === true
+    if (!user) { sendJson(res, 400, { ok: false, error: "user required" }); return }
+    const r = await panelApi("login/" + (on ? "on" : "off"), { agent: PANEL_AGENT, user })
+    sendJson(res, r.ok ? 200 : 502, r.ok ? { ok: true } : { ok: false, error: r.error })
     return
   }
 

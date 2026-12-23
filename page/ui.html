@@ -60,6 +60,11 @@
   .nums { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: #64748b; font-variant-numeric: tabular-nums; }
   .nums b { color: #0f172a; font-weight: 650; }
   .err { color: #dc2626; font-size: 12.5px; }
+  .tag.warn { background: rgba(245,158,11,.18); color: #b45309; }
+  .tag.cool { background: rgba(239,68,68,.13); color: #b91c1c; }
+  .acct-actions { margin-left: auto; display: flex; gap: 6px; align-items: center; }
+  button.mini { padding: 5px 11px; font-size: 12px; border-radius: 9px; box-shadow: none; }
+  .stat-line { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: #7c8aa0; margin-top: 4px; font-variant-numeric: tabular-nums; }
 
   /* 按钮 */
   button, .btn {
@@ -327,16 +332,58 @@ function renderAccounts(d) {
     } else {
       quota = '<div class="err">额度读取失败：' + esc(u.error || '未知') + '</div>'
     }
-    const exp = a.expiresAt ? new Date(a.expiresAt).toLocaleString("zh-CN", { hour12: false }) : ""
-    return '<div class="glass acct">' +
+    const expStr = expiryText(a.expiresInMs)
+    const cd = a.cooldown || {}
+    const st = a.stats || {}
+    const statLine = '<div class="stat-line">' +
+      '<span>今日 <b>' + Number(st.calls || 0) + '</b> 次</span>' +
+      '<span>成功 ' + Number(st.ok || 0) + '</span>' +
+      (st.risk ? '<span style="color:#b91c1c">风控 ' + Number(st.risk) + '</span>' : '') +
+      (st.other ? '<span>其它失败 ' + Number(st.other) + '</span>' : '') +
+      '</div>'
+    return '<div class="glass acct" data-user="' + esc(a.name || a.key) + '">' +
       '<div class="acct-top">' +
         '<span class="acct-name">' + esc(a.name || a.key) + '</span>' +
         (a.enabled ? '<span class="tag on">已启用</span>' : '<span class="tag off">未启用</span>') +
         (loginLabel(a.loginType) ? '<span class="tag kind">' + loginLabel(a.loginType) + '</span>' : '') +
-        (exp ? '<span class="acct-meta">令牌到 ' + esc(exp) + '</span>' : '') +
-      '</div>' + quota + '</div>'
+        (expStr ? '<span class="tag ' + (expStr.warn ? 'warn' : 'kind') + '">' + expStr.text + '</span>' : '') +
+        (cd.leftMs > 0 ? '<span class="tag cool">风控冷却 · 剩 ' + Math.ceil(cd.leftMs / 60000) + ' 分钟</span>' : '') +
+        '<span class="acct-actions"><button class="ghost mini" data-toggle="' + (a.enabled ? 'off' : 'on') + '">' + (a.enabled ? '停用' : '启用') + '</button></span>' +
+      '</div>' + quota + statLine + '</div>'
   }).join("")
 }
+
+// 令牌到期：剩余时间 + 续期提示（<3 天标黄；过期标红）
+function expiryText(ms) {
+  if (ms === null || ms === undefined || !Number.isFinite(Number(ms))) return null
+  const left = Number(ms)
+  if (left <= 0) return { text: "令牌已过期（请重新登录）", warn: true }
+  const day = Math.floor(left / 86400000), hour = Math.floor((left % 86400000) / 3600000)
+  if (left < 3 * 86400000) {
+    const h = Math.max(1, Math.round(left / 3600000))
+    return { text: "令牌 " + (day > 0 ? day + " 天 " : "") + hour + " 小时后到期 · 即将到期", warn: true }
+  }
+  return { text: "令牌剩 " + day + " 天" + (hour ? " " + hour + " 小时" : ""), warn: false }
+}
+
+// 事件委托：账号卡片上的「启用/停用」按钮
+$("accounts").addEventListener("click", async (ev) => {
+  const b = ev.target && ev.target.closest ? ev.target.closest("button[data-toggle]") : null
+  if (!b) return
+  const card = b.closest(".acct")
+  const user = card ? card.getAttribute("data-user") : ""
+  const on = b.getAttribute("data-toggle") === "on"
+  b.disabled = true
+  try {
+    const r = await fetch("api/account/toggle", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ user, on }) })
+    const d = await r.json()
+    if (!d.ok) { alert("操作失败：" + (d.error || "未知错误")); b.disabled = false; return }
+    await loadAccounts()
+  } catch (e) {
+    alert("操作失败：" + e)
+    b.disabled = false
+  }
+})
 
 let loadingAccounts = false
 async function loadAccounts() {

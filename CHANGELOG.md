@@ -1,5 +1,16 @@
 # 更新记录
 
+## 0.4.12 — 2026-12-23
+
+### 「Marvis」页面：账号启用/停用 + 令牌到期倒计时 + 今日请求统计 + 风控冷却剩余
+
+- 服务 `GET /api/accounts` 增字段：`expiresInMs`、`stats`（今日 calls/ok/risk/other，读 `<config>/usage.jsonl`）、
+  `cooldown`（读 `marvis-risk-cooldown.json` 的 until → leftMs/step）；按「启用在前」排序
+- 新 `POST /api/account/toggle {user, on}`：经 magpie 面板 API `POST /api/login/on|off`（`MAGPIE_WEB_KEY` 换 cookie；
+  地址 `MARVIS_PANEL_URL` 默认 `http://127.0.0.1:3424`）
+- 页面：每张账号卡片加「启用 / 停用」小按钮；令牌到期显示「剩 N 天」（<3 天标黄「即将到期」，过期标红）；
+  今日请求统计一行；风控冷却显示红色标签「风控冷却 · 剩 N 分钟」
+
 ## 0.4.11 — 2026-12-23
 
 ### 「Marvis」页面：一键从本机官方客户端读取 QIMEI36
