@@ -11,6 +11,7 @@
 //   换成浏览器 UA 或 magpie 自己的 UA 都会被风控拦（4100404）。
 
 import { createHash, randomUUID } from "node:crypto"
+import * as zlib from "node:zlib"
 import { ACCESS_KEY, BUSINESS_ID, CLIENT, BROWSER_UA, BASE } from "../context.mjs"
 import { uskeyOf, pairOf } from "./fingerprint.mjs"
 
@@ -77,12 +78,16 @@ export async function marvisExt(acct, opts = {}) {
  * @param {{ scene?: string, agentTag?: string, conversationId?: string, responseId?: string }} [opts]
  * @returns {Record<string, string>}
  */
+// 运行时能不能解 zstd —— Node 22.15+ 的 zlib 有 zstdDecompressSync；Node 18 没有。
+// 官方是 "gzip, deflate, br, zstd"：能解就照发，解不了就不发（发了收到 zstd 会变乱码）。
+const ZSTD_OK = typeof zlib.zstdDecompressSync === "function"
+export const ACCEPT_ENCODING = ZSTD_OK ? "gzip, deflate, br, zstd" : "gzip, deflate, br"
+
 export async function llmHeaders(acct, opts = {}) {
   const ext = await marvisExt(acct, opts)
   return {
     Accept: "application/json",
-    // 官方是 "gzip, deflate, br, zstd"；Node 18 的 fetch 解不了 zstd，所以只对齐到 br
-    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Encoding": ACCEPT_ENCODING,
     "Content-Type": "application/json",
     "User-Agent": CLIENT,
     "X-Stainless-Lang": "python",

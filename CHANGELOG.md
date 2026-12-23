@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.3.22 — 2026-12-23
+
+**改（Accept-Encoding 按运行时可解能力发 zstd）**
+
+- Node ≥22.15（`zlib.zstdDecompressSync` 存在）→ `Accept-Encoding: gzip, deflate, br, zstd`（和官方一字不差）
+- Node 18 等不支持 zstd 的运行时 → `gzip, deflate, br`（实测 Node 18 fetch 收到 zstd 响应不报错但**不解压**，body 是乱码）
+- 导出 `ACCEPT_ENCODING` 常量；测试放宽为「至少以 gzip, deflate, br 开头」
+
 ## 0.3.21 — 2026-12-23
 
 **改（Accept-Encoding 对齐）**

@@ -26,7 +26,7 @@ test("agent_chat 头：login-type 恒为 6、有 Requestid、x-stainless 两个�
   assert.equal(h["Marvis-Scene"], "agent_chat")
   assert.equal(h["Marvis-AgentTag"], "main")
   assert.equal(h["Authorization"], "Bearer placeholder")
-  assert.equal(h["Accept-Encoding"], "gzip, deflate, br", "对齐官方到 br（zstd 在 Node 18 解不了，不发）")
+  assert.ok(h["Accept-Encoding"].startsWith("gzip, deflate, br"), "至少对齐到 br")
 })
 
 test("agent_chat ext：reqScene 0、clientVersion 1.60.3800.870、带 clientPlatform/Version", async () => {
