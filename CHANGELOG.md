@@ -1,5 +1,17 @@
 # 更新记录
 
+## 0.4.9 — 2026-12-23
+
+### 页面改名「Marvis」；账号与余量搬到页面里（QIMEI36 输入仍在此页）
+
+- `magpie.page` 标题「Marvis QIMEI36」→「Marvis」（page/index.html、page/ui.html 标题同改）
+- 新 `GET /api/accounts`（qimei-service）：读 magpie `plugin-auth.json` / `logins.json` 的 marvis 账号 +
+  上游钱包 `/v3/marvis_get_wallet` → 昵称、启用状态、登录类型、令牌到期、已用/总量/可用/冻结
+- 页面新增「账号与余量」卡片（每账号一条：进度条 + 数字 + 刷新按钮）、「登录 / 添加账号」卡片
+  （说明 + 打开 magpie 供应商页的按钮 + `magpie plugin login marvis` 命令提示）
+- 账号登录仍在 magpie 供应商页进行；额度两边都显示（magpie 的用量卡片照旧）
+- 文档：README / docs/install.md 里的页面名字改「Marvis」并说明页内含账号与余量
+
 ## 0.4.8 — 2026-12-23
 
 ### 新增「Marvis QIMEI36」页面（输入框填固定 QIMEI36）+ 撤掉用量卡片按钮

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Marvis QIMEI36</title>
+<title>Marvis</title>
 <style>
   :root { color-scheme: light dark; }
   html, body { margin: 0; min-height: 100%; }
@@ -15,6 +15,9 @@
   h1 { font-size: 22px; margin: 0 0 6px; }
   .lead { font-size: 15px; color: #b7c3d3; margin: 0 0 20px; }
   .card { background: #161d27; border: 1px solid #2a3646; border-radius: 12px; padding: 18px; margin: 0 0 18px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .space { justify-content: space-between; }
+  h2 { font-size: 16px; margin: 0 0 8px; }
   label { display: block; font-weight: 600; margin: 0 0 8px; font-size: 15px; }
   input#q {
     width: 100%; box-sizing: border-box; font: 16px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -23,48 +26,73 @@
   }
   input#q:focus { outline: none; border-color: #4b9bff; box-shadow: 0 0 0 3px rgba(75,155,255,.25); }
   input#q::placeholder { color: #7c8a9c; font-size: 13px; font-family: -apple-system, system-ui, "Noto Sans SC", sans-serif; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 12px; }
-  button {
+  button, a.btn {
     font: 15px/1 system-ui, sans-serif; padding: 11px 18px; border-radius: 9px; border: 0; cursor: pointer;
-    background: #2f7df6; color: #fff; font-weight: 600;
+    background: #2f7df6; color: #fff; font-weight: 600; text-decoration: none; display: inline-block;
   }
-  button.ghost { background: transparent; border: 1px solid #3a4a60; color: #b7c3d3; font-weight: 400; }
+  button.ghost, a.btn.ghost { background: transparent; border: 1px solid #3a4a60; color: #b7c3d3; font-weight: 400; }
+  button.small { padding: 7px 12px; font-size: 13px; }
   button:disabled { opacity: .5; cursor: default; }
   #state { font-size: 13px; color: #9fb2c8; }
   #state.ok { color: #5fd38d; }
   #state.err { color: #ff7b72; }
   .now { margin-top: 12px; padding: 10px 12px; background: #0c1118; border: 1px solid #2a3646; border-radius: 8px; font-size: 13px; color: #b7c3d3; word-break: break-all; }
-  .now b { color: #e8eef7; }
   .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
   .tag.fixed { background: #15401f; color: #7ee787; }
   .tag.fresh { background: #402f15; color: #f0b357; }
-  h2 { font-size: 16px; margin: 0 0 8px; }
+  .muted { color: #8fa1b6; font-size: 12px; }
+  .acct { padding: 12px 0; border-top: 1px solid #243041; }
+  .acct:first-child { border-top: 0; padding-top: 2px; }
+  .acct-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
+  .acct-name { font-weight: 600; font-size: 15px; }
+  .bar { height: 8px; border-radius: 99px; background: #0c1118; border: 1px solid #2a3646; overflow: hidden; margin: 6px 0; }
+  .bar > span { display: block; height: 100%; background: linear-gradient(90deg, #2f7df6, #5aa7ff); }
   ol, ul { margin: 0; padding-left: 20px; }
   li { margin: 6px 0; }
   pre { margin: 6px 0; padding: 10px 12px; background: #0c1118; border: 1px solid #2a3646; border-radius: 8px; overflow-x: auto; font-size: 13px; }
   code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
-  .warn { border-color: #6b4b1f; background: #1c150b; color: #f0c674; }
-  a { color: #6cb6ff; }
+  p { margin: 0 0 10px; }
+  p:last-child { margin-bottom: 0; }
 </style>
 </head>
 <body>
 <main>
-  <h1>Marvis 设备 QIMEI36</h1>
-  <p class="lead">
-    <b>填了</b> QIMEI36 → 每个请求都用这一枚（推荐：官方客户端那枚长期可信）。<br>
-    <b>留空</b> → 每个请求自动申请一枚新的 QIMEI36（备用方案，0.4.4 起默认）。
-  </p>
+  <h1>Marvis</h1>
+  <p class="lead">腾讯 Marvis 的账号、额度与设备 QIMEI36。</p>
 
   <div class="card">
-    <label for="q">QIMEI36（36 位十六进制）</label>
+    <div class="row space">
+      <h2>账号与余量</h2>
+      <button id="refresh" class="ghost small">刷新</button>
+    </div>
+    <div id="accounts" class="muted">加载中…</div>
+  </div>
+
+  <div class="card">
+    <h2>登录 / 添加账号</h2>
+    <p>账号登录在 magpie 里做：<b>供应商 → marvis → 账号 → 添加账号</b>，支持 QQ / 微信 扫码，或「从本机 Marvis 导入」。</p>
+    <p>
+      <a id="toProviders" class="btn ghost" target="_blank" rel="noopener" href="#">打开 magpie 的供应商页</a>
+      <code style="margin-left:8px;color:#8fa1b6">或命令行：magpie plugin login marvis</code>
+    </p>
+  </div>
+
+  <div class="card">
+    <div class="row space">
+      <h2 style="margin:0">QIMEI36（设备指纹）</h2>
+    </div>
+    <label for="q" style="margin-top:10px">QIMEI36（36 位十六进制）</label>
     <input id="q" name="q" inputmode="latin" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="64"
            placeholder="在这里粘贴 36 位 QIMEI36，例如 0123456789abcdef0123456789abcdef0123（留空 = 每请求新申请）">
-    <div class="row">
+    <div class="row" style="margin-top:12px">
       <button id="save">保存</button>
       <button id="clear" class="ghost">清空（改用每请求新申请）</button>
       <span id="state"></span>
     </div>
     <div class="now" id="now">读取中…</div>
+    <p class="muted" style="margin-top:10px">
+      <b>填了</b> → 每个请求都用这一枚（推荐：官方客户端那枚长期可信）。<b>留空</b> → 每个请求自动申请一枚新的（备用方案）。
+    </p>
   </div>
 
   <div class="card">
@@ -87,7 +115,8 @@
         官方客户端那枚实测可以长期复用（换账号、换出口连打 10+ 次全 200）。</li>
       <li>留空（备用方案）：每请求向 qimei 服务申请一枚新的，不用官方客户端；但每请求都要申请一次，太频繁可能被 qimei 服务限流。</li>
       <li>如果这枚 QIMEI36 也被风控（<code>4100404</code>）：重新用脚本取一枚（或换台机器取），再填到这里。</li>
-      <li>高级：环境变量 <code>MARVIS_QIMEI36</code> 优先于这里保存的值（设置后本页的输入会被覆盖）。</li>
+      <li>高级：环境变量 <code>MARVIS_QIMEI36</code> 优先于这里保存的值（设置后本页的输入会被覆盖）；
+        供应商卡片的插件开关「每请求新 QIMEI36（备用）」打开后，强制每请求新申请。</li>
     </ul>
   </div>
 </main>
@@ -95,10 +124,15 @@
 const $ = (id) => document.getElementById(id)
 const input = $("q"), state = $("state"), now = $("now")
 
+// 「打开 magpie 的供应商页」链接（同源，bridge 会交给系统浏览器打开）
+try { $("toProviders").href = location.origin + "/?view=providers" } catch { }
+
 function say(text, cls) {
   state.textContent = text || ""
   state.className = cls || ""
 }
+
+function fmt(n) { return Number.isFinite(Number(n)) ? Number(n).toLocaleString("en-US") : "0" }
 
 function renderNow(d) {
   if (d.env) {
@@ -110,7 +144,7 @@ function renderNow(d) {
   }
 }
 
-async function load() {
+async function loadQimei() {
   try {
     const r = await fetch("api/qimei", { cache: "no-store" })
     const d = await r.json()
@@ -133,7 +167,7 @@ $("save").onclick = async () => {
     if (!d.ok) { say(d.error || "保存失败", "err"); return }
     input.value = d.saved || ""
     say(d.saved ? "已保存，下一个请求起生效" : "已清空：改为每请求新申请", "ok")
-    await load()
+    await loadQimei()
   } catch (e) {
     say("保存失败：" + e, "err")
   }
@@ -144,7 +178,61 @@ $("clear").onclick = async () => {
   $("save").onclick()
 }
 
-load()
+// ---- 账号与余量 ----
+function loginLabel(t) {
+  if (t === "QC" || t === "1") return "QQ"
+  if (t === "WX" || t === "2") return "微信"
+  return t || ""
+}
+
+function renderAccounts(d) {
+  const box = $("accounts")
+  const list = (d && d.accounts) || []
+  if (!list.length) { box.innerHTML = '<div class="muted">还没有登录账号（去上面「登录 / 添加账号」）。</div>'; return }
+  box.className = ""
+  box.innerHTML = list.map((a) => {
+    const u = a.usage || {}
+    let quota = ""
+    if (u.ok) {
+      const pct = u.total > 0 ? Math.min(100, Math.round((u.used / u.total) * 100)) : 0
+      quota = '<div class="bar"><span style="width:' + pct + '%"></span></div>' +
+        '<div class="muted">已用 <b style="color:#e8eef7">' + fmt(u.used) + '</b> / ' + fmt(u.total) +
+        ' · 可用 ' + fmt(u.avail) + (u.frozen > 0 ? ' · 冻结 ' + fmt(u.frozen) : '') +
+        ' · 每北京时间 0 点重置</div>'
+    } else {
+      quota = '<div class="muted" style="color:#ff7b72">额度读取失败：' + (u.error || '未知') + '</div>'
+    }
+    const exp = a.expiresAt ? new Date(a.expiresAt).toLocaleString() : ""
+    return '<div class="acct">' +
+      '<div class="acct-top"><span class="acct-name">' + (a.name || a.key) + '</span>' +
+      (a.enabled ? '<span class="tag fixed">已启用</span>' : '<span class="tag fresh">未启用</span>') +
+      (loginLabel(a.loginType) ? '<span class="tag" style="background:#1d2a3a;color:#9fb2c8">' + loginLabel(a.loginType) + '</span>' : '') +
+      '<span class="muted">openid ' + (a.openid8 || "") + '…' + (exp ? ' · 令牌到 ' + exp : '') + '</span></div>' +
+      quota + '</div>'
+  }).join("")
+}
+
+let loadingAccounts = false
+async function loadAccounts() {
+  if (loadingAccounts) return
+  loadingAccounts = true
+  $("refresh").disabled = true
+  try {
+    const r = await fetch("api/accounts", { cache: "no-store" })
+    const d = await r.json()
+    renderAccounts(d)
+  } catch (e) {
+    $("accounts").className = "muted"
+    $("accounts").textContent = "读取账号失败：" + e
+  } finally {
+    loadingAccounts = false
+    $("refresh").disabled = false
+  }
+}
+$("refresh").onclick = loadAccounts
+
+loadQimei()
+loadAccounts()
 </script>
 </body>
 </html>

@@ -184,7 +184,7 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 
 ## 设备指纹（qimei36）—— 面板里填一枚，或留空每请求新申请
 
-**在哪填**：magpie 面板侧栏 → **「Marvis QIMEI36」**（本插件自带的页面）→ 大输入框里粘贴
+**在哪填**：magpie 面板侧栏 → **「Marvis」**（本插件自带的页面：账号与余量、登录入口、QIMEI36）→ 大输入框里粘贴
 36 位 QIMEI36 → 「保存」。保存后不用重启，下一个请求就生效。
 
 **规则**（`fingerprint.fixedQimei36()` / `pairOf()`）：
@@ -209,7 +209,7 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 2. 手动也行：打开 `%APPDATA%\Tencent\Marvis\db\`，在 `bc_0WIN06Y06DKV1IUQ_0e.db` 或它的 `-wal`
    里搜 `"q36":"…"`（或 `%APPDATA%\Tencent\Marvis\electron_data\Network\Cookies` 里搜 `qimei36=`）。
    文件被客户端占用时要用「共享读」打开（脚本已经这么做了）。
-3. 把值贴到 **「Marvis QIMEI36」** 页面的输入框 → 保存。
+3. 把值贴到 **「Marvis」** 页面的输入框 → 保存。
 
 说明与注意：
 - 这枚 qimei 是**跟那台机器（硬件画像）绑定的**：每台机器取自己那枚，别在大量机器上复制同一枚。
@@ -286,7 +286,7 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 状态文件 `<magpie 配置目录>/marvis-risk-cooldown.json`。
 
 **手动换设备（0.4.8 起）**：被 `4100404` **不再自动换设备**，只记上面的本地冷却。
-用量卡片上的「更换 QIMEI36」按钮已撤（0.4.8）；要换设备：去面板的 **「Marvis QIMEI36」** 页面
+用量卡片上的「更换 QIMEI36」按钮已撤（0.4.8）；要换设备：去面板的 **「Marvis」** 页面
 换一枚（或清空 → 每请求新申请）。换完要等冷却到期（第一次 10 分钟；冷却记录按账号，不清掉）。
 
 ## 并发（concurrency）

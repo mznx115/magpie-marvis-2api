@@ -153,7 +153,7 @@ export function writeSavedQimei36(value) {
 }
 
 /** magpie 配置目录（状态文件都放这里） */
-function configDir() {
+export function configDir() {
   return process.env.MAGPIE_CONFIG
     || (process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "magpie") : "")
     || join(process.env.HOME || "/root", ".config", "magpie")

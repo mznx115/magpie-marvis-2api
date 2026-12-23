@@ -15,7 +15,76 @@
 
 import http from "node:http"
 import { readFileSync } from "node:fs"
-import { fixedQimei36, readSavedQimei36, writeSavedQimei36 } from "../marvis/fingerprint.mjs"
+import { fixedQimei36, readSavedQimei36, writeSavedQimei36, configDir } from "../marvis/fingerprint.mjs"
+import { BASE } from "../context.mjs"
+import { businessHeaders } from "../marvis/protocol.mjs"
+import { nextResetAt } from "../hooks/usage.mjs"
+import { join } from "node:path"
+
+const WALLET_URL = `${BASE}/v3/marvis_get_wallet`
+
+function readJsonSafe(path) {
+  try { return JSON.parse(readFileSync(path, "utf8")) } catch { return null }
+}
+
+async function walletOf(acct) {
+  try {
+    const body = "{}"
+    const res = await fetch(WALLET_URL, {
+      method: "POST",
+      headers: businessHeaders(acct, { query: body, method: "POST" }),
+      body,
+      signal: AbortSignal.timeout(12_000),
+    })
+    const text = await res.text()
+    if (!res.ok) throw new Error(`HTTP ${res.status}`)
+    const w = JSON.parse(text)?.data
+    if (!w) throw new Error("返回体没有 data")
+    const total = Number(w.total_tokens ?? 0)
+    const used = Number(w.used_tokens ?? 0)
+    const avail = Number(w.avail_tokens ?? Math.max(0, total - used))
+    const frozen = Number(w.frozen_tokens ?? 0)
+    return { ok: true, total, used, avail, frozen }
+  } catch (e) {
+    return { ok: false, error: String(e?.message ?? e).slice(0, 120) }
+  }
+}
+
+/** 账号列表 + 额度（magpie 的 plugin-auth.json / logins.json + 上游钱包） */
+async function accountsPayload() {
+  const auth = readJsonSafe(join(configDir(), "plugin-auth.json")) || {}
+  const logins = readJsonSafe(join(configDir(), "logins.json")) || []
+  /** @type {Map<string, boolean>} */
+  const onByUser = new Map()
+  if (Array.isArray(logins)) {
+    for (const e of logins) if (e && e.agent === "plugin:marvis") onByUser.set(String(e.user || ""), e.on === true)
+  }
+  const out = []
+  for (const [key, v] of Object.entries(auth)) {
+    if (!key.startsWith("marvis")) continue
+    const meta = (v && v.metadata) || {}
+    const openid = String(meta.openid ?? v?.uid ?? "")
+    const acct = {
+      openid,
+      accessToken: String(v?.access ?? v?.key ?? ""),
+      guid: String(meta.guid ?? ""),
+      loginType: String(meta.loginType ?? "1"),
+    }
+    const name = String(v?.accountId ?? meta.nickname ?? key)
+    const expires = Number(v?.expires) || 0
+    out.push({
+      key,
+      name,
+      nickname: String(meta.nickname ?? ""),
+      openid8: openid.slice(0, 8),
+      loginType: String(meta.loginType ?? ""),
+      expiresAt: expires ? new Date(expires).toISOString() : "",
+      enabled: onByUser.get(name) === true,
+      usage: await walletOf(acct),
+    })
+  }
+  return { accounts: out, resetAt: nextResetAt(), now: new Date().toISOString() }
+}
 
 const PAGE_URL = new URL("../../page/ui.html", import.meta.url)
 
@@ -98,6 +167,15 @@ async function handle(req, res) {
       sendJson(res, 200, { ok: true, saved, effective: fixedQimei36() })
     } catch (e) {
       sendJson(res, 400, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
+    }
+    return
+  }
+
+  if (req.method === "GET" && path === "/api/accounts") {
+    try {
+      sendJson(res, 200, await accountsPayload())
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
     }
     return
   }
