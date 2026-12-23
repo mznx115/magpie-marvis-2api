@@ -17,6 +17,7 @@ import { generateQimei } from "./qimei-client.mjs"
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
+import { homedir } from "node:os"
 
 /** uskey 的字节长度 */
 export const USKEY_BYTES = 376
@@ -166,7 +167,8 @@ export function writeSavedQimei36(value) {
 export function configDir() {
   return process.env.MAGPIE_CONFIG
     || (process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "magpie") : "")
-    || join(process.env.HOME || "/root", ".config", "magpie")
+    // ⚠ Windows 上没有 HOME：要用 os.homedir()（C:\Users\<user>），否则会落到 /root 读不到 magpie 的配置
+    || join(process.env.HOME || homedir() || "/root", ".config", "magpie")
 }
 
 let localQimeiFailLogged = false

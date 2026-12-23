@@ -389,8 +389,14 @@ $("importDesktop").onclick = async () => {
       } else if (st === "failed" || res.error) {
         $("importHint").textContent = "导入失败：" + (res.error || res.message || st || "未知")
       } else {
-        $("importHint").textContent = res.instructions || ("等待中… (" + (st || "waiting") + ")")
-        setTimeout(loadAccounts, 2500)
+        $("importHint").textContent = (res.instructions || "正在读取登录态…") + "（页面会自己刷新账号，最多等 2 分钟）"
+        // 导入在 magpie 后台跑（扫 6-7 个 Marvis 进程内存，可能 1 分钟+）：每 3 秒看一次账号列表
+        let tries = 0
+        const timer = setInterval(async () => {
+          tries += 1
+          await loadAccounts()
+          if (tries >= 40) clearInterval(timer)
+        }, 3000)
       }
     }
   } catch (e) {

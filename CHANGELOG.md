@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.4.16 — 2026-12-24
+
+### 修 Windows 上页面读不到 magpie 配置 + 导入后自动刷新
+
+- `fingerprint.configDir()`：`HOME` 不存在时用 `os.homedir()`（Windows 没有 HOME → 之前落到 `/root/.config/magpie`，
+  页面「账号与余量」空、保存的 QIMEI36 也写到错位置）
+- 页面上点「从本机 Marvis 客户端导入登录态」返回 waiting 后，每 3 秒自动刷新账号列表（最多 40 次 / 2 分钟）
+
 ## 0.4.15 — 2026-12-24
 
 ### 修：Windows「从本机 Marvis 客户端导入登录态」时插件服务(3439)失联
