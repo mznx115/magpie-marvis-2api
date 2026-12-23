@@ -66,6 +66,7 @@
   "scripts": {
     "start": "node server.mjs",
     "build:exe": "node scripts/build-exe.mjs",
+    "build:qimei-exe": "node scripts/build-qimei-exe.mjs",
     "test": "node --test",
     "check": "node scripts/check.mjs",
     "release": "node scripts/release.mjs",

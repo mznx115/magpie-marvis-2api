@@ -83,6 +83,19 @@ npm run build:exe    # 产物：dist/marvis-gateway.exe（约 82 MB）
 - 产物是单文件，不依赖 Node 或仓库其它文件；`accounts.json`、`marvis-qimei-cache.json` 默认生成在 EXE 同目录（可用 `MARVIS_ACCOUNTS` / `MARVIS_HOME` 改到可写目录，避免放在 `Program Files` 下写不进去）。
 - EXE 未签名，首次运行可能被 SmartScreen 拦；正式分发请用 `signtool` 签名。
 
+### 取本机真实 qimei36（Beacon SDK 小工具 + 单 EXE）
+
+把 Marvis 客户端 `Application\<版本>\win32-native\` 下的四个文件（`beacon_napi.node`、`qimei.dll`、`beacon_sdk.dll`、`beacon_wrapper.dll`）复制到仓库根目录 `native/`（或用 `MARVIS_NATIVE_DIR` 指定目录；`native/` 已在 `.gitignore` 里，不进仓库）：
+
+```bash
+node tools/qimei36.mjs        # 源码运行：输出一行本机真实 qimei36（本地计算，不联网）
+npm run build:qimei-exe       # 打包成 dist/marvis-qimei.exe（内嵌四件套，仅 Windows 可构建/运行）
+```
+
+- EXE 首次运行会把内嵌的四个文件释放到 `%TEMP%\marvis-qimei-native` 再加载 Beacon SDK；后续直接复用。
+- 输出只有一行 qimei36，方便脚本取用（如 `qimei=$(marvis-qimei.exe)`）；终端里双击/交互运行时会等按回车再退出。
+- 只支持 Windows；qimei36 按设备生成，换一台电脑值不同。参数与环境变量（`MARVIS_NATIVE_DIR`、`MARVIS_QIMEI_APPKEY`、`MARVIS_CLIENT_VERSION`）见 `node tools/qimei36.mjs --help`。
+
 ## 它能给你什么
 
 | | |

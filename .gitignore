@@ -22,3 +22,6 @@ marvis-qimei-cache.json
 
 # 独立网关 EXE 构建产物
 dist/
+
+# Marvis 客户端的 Beacon SDK 二进制（Windows 四件套，不进仓库；构建时从本机客户端复制）
+native/
