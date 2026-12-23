@@ -293,8 +293,18 @@ async function accountsPayload() {
   const logins = readJsonSafe(join(configDir(), "logins.json")) || []
   /** @type {Map<string, boolean>} */
   const onByUser = new Map()
+  // 账号顺序跟 magpie 供应商页一致：logins.json 里的 order（1,2,3…，用户在供应商页拖动/上移下移会改它）
+  /** @type {Map<string, number>} */
+  const orderByUser = new Map()
   if (Array.isArray(logins)) {
-    for (const e of logins) if (e && e.agent === "plugin:marvis") onByUser.set(String(e.user || ""), e.on === true)
+    for (const e of logins) {
+      if (e && e.agent === "plugin:marvis") {
+        const u = String(e.user || "")
+        onByUser.set(u, e.on === true)
+        const o = Number(e.order)
+        if (Number.isFinite(o)) orderByUser.set(u, o)
+      }
+    }
   }
   const cooldowns = readCooldowns()
   const out = []
@@ -328,7 +338,13 @@ async function accountsPayload() {
       cooldown: { leftMs: cdLeft, step: cd ? Number(cd.step) || 0 : 0, until: cd ? Number(cd.until) : 0 },
     })
   }
-  out.sort((a, b) => Number(b.enabled) - Number(a.enabled))
+  // 按 magpie 供应商页里的账号顺序排（logins.json 的 order）；没有 order 的排最后
+  out.sort((a, b) => {
+    const oa = orderByUser.has(a.name) ? orderByUser.get(a.name) : Number.MAX_SAFE_INTEGER
+    const ob = orderByUser.has(b.name) ? orderByUser.get(b.name) : Number.MAX_SAFE_INTEGER
+    if (oa !== ob) return oa - ob
+    return Number(b.enabled) - Number(a.enabled)
+  })
   return { accounts: out, resetAt: nextResetAt(), now: new Date().toISOString() }
 }
 
