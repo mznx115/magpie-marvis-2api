@@ -72,6 +72,17 @@ export function qimei36() {
  */
 export async function pairOf(busInfo, guid = "") {
   if (!busInfo) return { uskey: "", qimei36: "" }
+
+  // ⓿ 固定设备（MARVIS_QIMEI36）：用一枚指定的 qimei36（比如从官方客户端提取的），
+  //    每次请求仍按本次 bus_info 现签 uskey。设了就不用下面的 fresh 生成。
+  const fixed = fixedQimei36()
+  if (fixed) {
+    try {
+      const uskey = mintUskey(fixed, busInfo)
+      if (uskey) return { uskey, qimei36: fixed }
+    } catch { /* 签不出来就退回 fresh */ }
+  }
+
   // ① 出票桥：fresh:true 让它现生成一台新设备（不落盘、不复用）
   const p = await fetchPair(busInfo, guid, { fresh: true })
   if (p.uskey) return p
@@ -98,6 +109,16 @@ export async function pairOf(busInfo, guid = "") {
     }
   }
   return { uskey: "", qimei36: "" }
+}
+
+/**
+ * 固定设备 qimei36：环境变量 `MARVIS_QIMEI36`（36 位 hex）。
+ * 设了之后每个请求都用它（uskey 仍每次现签）；没设/格式不对 → 空串（走 fresh 生成）。
+ * @returns {string}
+ */
+export function fixedQimei36() {
+  const q = String(process.env.MARVIS_QIMEI36 || "").trim().toLowerCase()
+  return /^[0-9a-f]{36}$/.test(q) ? q : ""
 }
 
 /** qimei36 按 openid 缓存 —— 同一个账号的设备指纹不会变 */

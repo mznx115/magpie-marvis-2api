@@ -1,5 +1,17 @@
 # 更新记录
 
+## 0.4.6 — 2026-12-23
+
+### 支持固定设备：`MARVIS_QIMEI36`（官方客户端提取的 qimei 长期可信）
+
+- 新 `fixedQimei36()`：读环境变量 `MARVIS_QIMEI36`（36 位 hex）；设了 `pairOf()` 就直接用它，
+  uskey 仍按每次请求的 bus_info 现签（不发新的 qimei）
+- 未设 → 仍走 0.4.4 的「每请求 fresh 新 qimei」路径（保留），再兜底本地生成
+- 背景：实测官方 qimei（官方客户端签的）可长期多次复用（换账号/HK 出口 10+ 次全 200）；
+  我们新申请的 qimei 只能 1~3 次 → 想稳定就填官方那枚
+- 文档：README「uskey 的长度」段补 `MARVIS_QIMEI36` 说明
+- 测试：tests/fixed-qimei.test.mjs（固定设备优先 / uskey 每次不同 / 未设不返回固定）
+
 ## 0.4.5 — 2026-12-23
 
 ### 撤掉 524（v2）uskey 实验版 —— 只保留 504（v1）
