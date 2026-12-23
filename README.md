@@ -380,10 +380,10 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
   回这个占位符，宿主拿它和请求名一比会误报「被换了模型」。插件只替换这一种字面量，
   其他模型名一律原样透传（不掩盖真实信号）。
 
-出票服务怎么搭（含 Windows 直连 native/、Linux 纯 Python、qimei36 怎么取或自动生成）：
-见 [docs/install.md](./docs/install.md)（装插件 → 配出票 → 登录 → 验证的完整流程）与
-[docs/uskey-service.md](./docs/uskey-service.md)（出票服务接口与三条落地路径），
-仓库里带了一份可直接用的参考实现 `examples/uskey-service/`。
+出票（uskey + qimei36）**插件已内置**（0.4.10 起纯 JS 现签，不需要部署任何服务）：
+看上面的「设备指纹（QIMEI36）」一节；协议细节与可选的参考实现见
+[docs/uskey-service.md](./docs/uskey-service.md)（`examples/uskey-service/` 仅作对照），
+安装与登录步骤见 [docs/install.md](./docs/install.md)。
 
 ## 模型命名：入口名 vs 真实实例名
 
