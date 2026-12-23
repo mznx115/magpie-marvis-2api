@@ -1,5 +1,13 @@
 # 更新记录
 
+## 0.3.21 — 2026-12-23
+
+**改（Accept-Encoding 对齐）**
+
+- `llmHeaders` 显式带 `Accept-Encoding: gzip, deflate, br`（官方是 `gzip, deflate, br, zstd`；Node 18 的 fetch 解不了 zstd，所以没写到 zstd）
+- `Connection: keep-alive` 本来就是 fetch 自带（实测一致），没动
+- tests/header-align 加一条断言
+
 ## 0.3.20 — 2026-12-23
 
 **改（请求头 / MarvisExt 对齐官方 agent_chat 抓包）**

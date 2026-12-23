@@ -81,6 +81,8 @@ export async function llmHeaders(acct, opts = {}) {
   const ext = await marvisExt(acct, opts)
   return {
     Accept: "application/json",
+    // 官方是 "gzip, deflate, br, zstd"；Node 18 的 fetch 解不了 zstd，所以只对齐到 br
+    "Accept-Encoding": "gzip, deflate, br",
     "Content-Type": "application/json",
     "User-Agent": CLIENT,
     "X-Stainless-Lang": "python",
