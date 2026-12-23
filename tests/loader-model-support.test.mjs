@@ -121,6 +121,26 @@ async function assertLocalModelUnavailable(res, calls) {
 // ① 未知 / 已失效模型：本地 404，不出网
 // ─────────────────────────────────────────────────────────────
 
+test("0.4.0 关闭的 6 个 4130001 槽位：本地 404、fetch 0 次", async () => {
+  for (const model of [
+    "claude-sonnet-4-6",
+    "claude-opus-4-6",
+    "claude-opus-4-6-thinking",
+    "gpt-5.4",
+    "glm-5v-turbo-thinking",
+    "memory-compress",
+  ]) {
+    const s = stubFetch(() => upstreamOk())
+    try {
+      const req = requestFor(model, false)
+      const res = await (await loaderOf()).fetch(req.url, req.init)
+      await assertLocalModelUnavailable(res, s.calls)
+    } finally {
+      s.restore()
+    }
+  }
+})
+
 test.skip("kimi-k2.5（stream:true）→ 本地 404，fetch 0 次（旧实现会出网并透出 500）", async () => {
   // 上游对 kimi-k2.5 的真实反应：5104002 RPC 500 —— 宿主会当可重试故障，连打 8 次
   const s = stubFetch(() => upstreamError(500, { code: 5104002, msg: "RPC error" }))
@@ -146,7 +166,7 @@ test.skip("kimi-k2.5（stream:false）→ 本地 404，fetch 0 次", async () =>
 
 test("TABLE 外其他模型不本地拦截：出网 1 次，由上游 4130001 归入 404", async () => {
   // 这些只是「不在展示目录里」，不等于上游失效 —— 必须真的问上游。
-  for (const model of ["not-a-model", "glm-5v-turbo-thinking", "memory-compress"]) {
+  for (const model of ["not-a-model", "some-custom-slot"]) {
     const s = stubFetch(() => upstreamError(400, { code: 4130001, msg: "无效模型id" }))
     try {
       const req = requestFor(model, false)

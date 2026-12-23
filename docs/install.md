@@ -38,7 +38,7 @@ magpie plugin add github:try2223/magpie-marvis-2api
 ```bash
 magpie plugin list
 # magpie-marvis-2api  on
-#   marvis (腾讯 Marvis TENCENT, 23 models)  not signed in
+#   marvis (腾讯 Marvis TENCENT, 17 models)  not signed in
 ```
 
 ---
@@ -141,7 +141,7 @@ magpie 面板 → 供应商 → marvis → 编辑 → 高级（Concurrency）→
 
 ```bash
 magpie quota                # 额度
-magpie plugin list          # 23 models + signed in
+magpie plugin list          # 17 models + signed in
 ```
 
 打一发（端口和 key 换成你自己的）：
@@ -154,7 +154,7 @@ curl -s http://127.0.0.1:3424/v1/chat/completions \
        "messages":[{"role":"user","content":"hi"}],"max_tokens":16}'
 ```
 
-**23 个模型槽位**（完整清单 / 显示名 / 实测返回见 README「模型命名」表；节选）：
+**17 个可用模型槽位**（另 6 个 4130001 无权限槽位 0.4.0 起本地关闭；完整清单 / 显示名 / 实测返回见 README「模型命名」表；节选）：
 
 ```
 DeepSeek-V4.1flash-1017           1M   主通道（槽位 deepseek-v4.1-flash-external）

@@ -66,7 +66,7 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 
 | | |
 |---|---|
-| **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由 + official，都能识图）、Hy4 / Hy4 flash、Hy3 preview、HY-Vision 2.0 instruct、5 个 auto 路由、混元 / 其它 —— **共 23 个模型槽位（含 1 个文生图模型）**（Claude/GPT 三个槽位免费号无权限，照常列出、调用回 4130001；完整表见下方「模型命名」） |
+| **模型** | DeepSeek V4.1 Flash（主路由 + 防降级路由 + official，都能识图）、Hy4 / Hy4 flash、Hy3 preview、HY-Vision 2.0 instruct、5 个 auto 路由、混元 / 其它 —— **共 17 个可用模型槽位（含 1 个文生图模型）**（另 6 个槽位免费号无权限、上游 4130001，0.4.0 起本地关闭不列出：claude-sonnet-4-6 / claude-opus-4-6 / claude-opus-4-6-thinking / gpt-5.4 / glm-5v-turbo-thinking / memory-compress；完整表见下方「模型命名」） |
 | **额度** | 一个号每天 1000 万**计费** token（缓存免费 + 输入输出五折，实际能跑 2000 万～5000 万+） |
 | **流式** | ✅ SSE 逐 token |
 | **思考** | ✅ `reasoning_content` 可见 |
@@ -307,9 +307,10 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 - **模型槽位与实际模型不总是一一对应**（实测，2026-12-07 免费号）：
   - `deepseek-v4.1-flash-1017` / `hy4-flash` / `HY-Vision-2.0-instruct` 正常
     （`hy4-flash` 的槽位内部名叫 `hy3`，上游回的 model 就是 `hy4-flash`，这是真实情况）
-  - `claude-sonnet-4-6` / `claude-opus-4-6` / `gpt-5.4` 在免费号上回
-    `4130001 无效模型id`，插件翻成 `404 model_unavailable`，magpie 会搁置该模型；
-      有权限的套餐应该能用，但本仓库没有验证过
+  - `claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` / `gpt-5.4` /
+    `glm-5v-turbo-thinking` / `memory-compress` 在免费号上回 `4130001 无效模型id`，
+    **0.4.0 起本地关闭**（不进模型列表；残留路由本地 404，不出网）。把 id 从
+    `src/context.mjs` 的 `UNAVAILABLE_MODEL_IDS` 删掉即可重新放出
 - **响应体里的 `"model":"default"` 会被改写成请求的模型名**：上游只对「按默认路由答」的请求
   回这个占位符，宿主拿它和请求名一比会误报「被换了模型」。插件只替换这一种字面量，
   其他模型名一律原样透传（不掩盖真实信号）。
@@ -338,9 +339,9 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 | `computer-auto` | 同名 | `deepseek-v4.1-flash-external` |
 | `browser-auto` | 同名 | `deepseek-v4.1-flash-external` |
 | `app-auto` | 同名 | `deepseek-v4.1-flash-official`（12-18 实测；12-17 曾落到旧快照 deepseek-v4-flash-202605） |
-| `claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` | 同名 | 4130001 无效模型id（免费号无权限） |
-| `gpt-5.4` | 同名 | 4130001 |
-| `glm-5v-turbo-thinking` / `memory-compress` | 同名 | 4130001 |
+| `claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` | 同名 | 4130001 无效模型id（免费号无权限）**0.4.0 起本地关闭** |
+| `gpt-5.4` | 同名 | 4130001 **0.4.0 起本地关闭** |
+| `glm-5v-turbo-thinking` / `memory-compress` | 同名 | 4130001 **0.4.0 起本地关闭** |
 | `kimi-k2.5` | 同名 | 5104002（RPC 报错） |
 | `deepseek-v4.1-flash-official` | 同名 | `deepseek-v4.1-flash-official`（官方通道，上游不回日期版本） |
 | `hy4` | 同名 | `hy4`（12-21 实测；独立模型，不是 hy4-flash） |

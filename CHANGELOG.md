@@ -1,5 +1,15 @@
 # 更新记录
 
+## 0.4.0 — 2026-12-23
+
+### 关闭 6 个「免费号无权限」槽位（上游 4130001）
+
+- `UNAVAILABLE_MODEL_IDS` 加入 `claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` / `gpt-5.4` / `glm-5v-turbo-thinking` / `memory-compress`
+- `staticModels()` / `providerModels()` 不再声明这 6 个（对外 17 个模型）；残留路由请求它们时本地 404 `model_unavailable`，不出网
+- 想重新放出：从 `src/context.mjs` 的 `UNAVAILABLE_MODEL_IDS` 删掉对应 id
+- 测试：模型数断言 23→17，新增 6 槽位本地 404 用例
+- 版本号 0.3.24 → **0.4.0**：对外模型目录 23 → 17 属不兼容变化（之前按 23 个配置的路由组需重新挑选）
+
 ## 0.3.23 — 2026-12-23
 
 ### 对齐官方客户端：uskey 改出 524 字符 + 兜底首行改官方

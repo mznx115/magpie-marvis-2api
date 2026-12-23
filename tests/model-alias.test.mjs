@@ -64,12 +64,20 @@ test("显示名：2026-12-17 起允许非 ASCII（用户要求「备用」），
   }
 })
 
-test("2026-12-21 变更：21 条模型 / denylist 为空 / main-auto 独立 / 新显示名 / hy4 槽位", async () => {
+test("2026-12-23 变更（0.4.0）：23 条槽位、6 个 4130001 槽位本地关闭 → 对外 17 条", async () => {
   const m = await import("../src/context.mjs")
-  assert.equal(Object.keys(m.providerModels()).length, 23, "模型表 23 条")
+  const CLOSED = ["claude-sonnet-4-6", "claude-opus-4-6", "claude-opus-4-6-thinking", "gpt-5.4", "glm-5v-turbo-thinking", "memory-compress"]
+  assert.equal(Object.keys(m.MODEL_ALIASES).length, 23, "TABLE 仍 23 条（别名下标不受过滤影响）")
+  assert.equal(Object.keys(m.providerModels()).length, 17, "对外 17 条（23 - 6 个关闭）")
+  assert.equal(Object.keys(m.staticModels()).length, 17, "静态目录同样 17 条")
+  assert.deepEqual([...m.UNAVAILABLE_MODEL_IDS].sort(), [...CLOSED].sort(), "关闭名单 = 6 个 4130001 槽位")
+  for (const id of CLOSED) {
+    assert.equal(m.providerModels()[id], undefined, `${id} 不得出现在 providerModels`)
+    assert.equal(m.staticModels()[id], undefined, `${id} 不得出现在 staticModels`)
+    assert.equal(m.isUnavailableModel(id), true, `${id} 判为不可用`)
+  }
   assert.equal(m.canonicalModelId("hy4"), "hy4", "hy4 槽位按原名")
   assert.equal(m.SLOT_BY_DISPLAY["hy4"], "hy4")
-  assert.equal(m.UNAVAILABLE_MODEL_IDS.length, 0, "本地拦截名单为空")
   assert.equal(m.canonicalModelId("main-auto"), "main-auto", "main-auto 独立")
   assert.equal(m.SLOT_BY_DISPLAY["DeepSeek-V4.1flash-1017"], "deepseek-v4.1-flash-external")
   assert.equal(m.SLOT_BY_DISPLAY["Deepseek-V4.1flash-261017"], "deepseek-v4-pro-external")

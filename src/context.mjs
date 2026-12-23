@@ -329,11 +329,24 @@ export function canonicalModelId(model) {
 }
 
 /**
- * 本地拦截名单 —— 2026-12-17 按用户要求清空：不可用的模型也照常列出，
- * 由上游返回真实错误（claude/gpt → 4130001，kimi → 500，三个 404 槽位）。
- * 想恢复本地拦截，把 id 加回下面的数组即可，逻辑不变。
+ * 本地拦截名单 —— 上游确认「免费号无权限」（4130001 无效模型id）的 6 个槽位：
+ * claude-sonnet-4-6 / claude-opus-4-6 / claude-opus-4-6-thinking / gpt-5.4 /
+ * glm-5v-turbo-thinking / memory-compress。
+ *
+ * 0.4.0 起默认关闭：`staticModels()` / `providerModels()` 不对外声明（模型列表里看不到），
+ * 残留路由调到时 loader 本地 404（不出网）。想重新放出：把 id 从数组里删掉即可，逻辑不变。
+ * （2026-12-17 曾按用户要求清空过，0.4.0 按用户要求重新加入这 6 个。）
  */
-export const UNAVAILABLE_MODEL_IDS = Object.freeze([].map((id) => id.trim().toLowerCase()))
+export const UNAVAILABLE_MODEL_IDS = Object.freeze(
+  [
+    "claude-sonnet-4-6",
+    "claude-opus-4-6",
+    "claude-opus-4-6-thinking",
+    "gpt-5.4",
+    "glm-5v-turbo-thinking",
+    "memory-compress",
+  ].map((id) => id.trim().toLowerCase()),
+)
 
 /**
  * 模型是否属于明确的不可用名单。
