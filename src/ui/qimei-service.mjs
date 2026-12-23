@@ -27,9 +27,17 @@ function pageHtml() {
   }
 }
 
+// 页面是在 magpie 的 sandbox iframe 里跑的（opaque origin，请求带 Origin: null）：
+// 跨源 fetch 必须回 ACAO: *（magpie 会把服务挂在 panel 自己的地址下）。
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "content-type",
+}
+
 function sendJson(res, code, obj) {
   const body = JSON.stringify(obj)
-  res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" })
+  res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", ...CORS })
   res.end(body)
 }
 
@@ -55,9 +63,15 @@ async function handle(req, res) {
   const url = String(req.url || "/")
   const path = url.split("?")[0]
 
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, CORS)
+    res.end()
+    return
+  }
+
   if (req.method === "GET" && (path === "/" || path === "/index.html")) {
     const html = pageHtml()
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" })
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", ...CORS })
     res.end(html)
     return
   }
