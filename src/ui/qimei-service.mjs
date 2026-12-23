@@ -338,6 +338,18 @@ async function handle(req, res) {
     return
   }
 
+  // 从本机 Marvis 客户端导入登录态（Windows；需管理员权限读进程内存）
+  // 走 magpie 自己的 /api/plugin-signin，method 2 = 「从本机 Marvis 导入」（methods() 里的顺序）
+  if (req.method === "POST" && path === "/api/import-desktop") {
+    const r = await panelApi("plugin-signin", { Provider: "marvis", Method: 2 })
+    if (!r.ok) {
+      sendJson(res, 502, { ok: false, error: r.error })
+      return
+    }
+    sendJson(res, 200, { ok: true, result: r.data })
+    return
+  }
+
   // 启用/停用账号：POST /api/account/toggle {"user":"账号2","on":true|false}
   // 走 magpie 自己的 POST /api/login/on|off（跟面板里点那个圆点一样）。
   if (req.method === "POST" && path === "/api/account/toggle") {

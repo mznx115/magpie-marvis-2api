@@ -147,7 +147,11 @@
         <li>点左侧导航的 <b>「供应商」</b></li>
         <li>找到 <b>marvis</b> → <b>账号</b> → <b>添加账号</b>（支持 QQ / 微信扫码，或「从本机 Marvis 导入」）</li>
       </ol>
-      <p class="hint" style="margin-top:10px">或命令行：<code>magpie plugin login marvis</code></p>
+      <p class="row" style="margin-top:10px">
+        <button id="importDesktop" class="ghost small">从本机 Marvis 客户端导入登录态</button>
+        <span class="hint" id="importHint">仅 Windows；客户端 1.60.38+ 需以管理员身份运行 magpie</span>
+      </p>
+      <p class="hint">或命令行：<code>magpie plugin login marvis</code></p>
     </div>
   </section>
 
@@ -364,6 +368,28 @@ function expiryText(ms) {
     return { text: "令牌 " + (day > 0 ? day + " 天 " : "") + hour + " 小时后到期 · 即将到期", warn: true }
   }
   return { text: "令牌剩 " + day + " 天" + (hour ? " " + hour + " 小时" : ""), warn: false }
+}
+
+// 从本机 Marvis 客户端导入登录态（Windows）
+$("importDesktop").onclick = async () => {
+  const b = $("importDesktop")
+  b.disabled = true
+  $("importHint").textContent = "正在读取本机 Marvis 客户端登录态…"
+  try {
+    const r = await fetch("api/import-desktop", { method: "POST" })
+    const d = await r.json()
+    if (!d.ok) {
+      $("importHint").textContent = "导入失败：" + (d.error || "未知错误")
+    } else {
+      $("importHint").textContent = "已发起导入（若本机客户端已登录，几秒后账号列表会出现新账号）"
+      setTimeout(loadAccounts, 2500)
+      setTimeout(loadAccounts, 6000)
+    }
+  } catch (e) {
+    $("importHint").textContent = "导入失败：" + e
+  } finally {
+    b.disabled = false
+  }
 }
 
 // 事件委托：账号卡片上的「启用/停用」按钮

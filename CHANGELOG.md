@@ -1,5 +1,12 @@
 # 更新记录
 
+## 0.4.13 — 2026-12-23
+
+### 「Marvis」页面：一键从本机 Marvis 客户端导入登录态（Windows）
+
+- 新 `POST /api/import-desktop`：走 magpie 自己的 `/api/plugin-signin`（`{Provider:"marvis", Method:2}` = 「从本机 Marvis 导入」）
+- 登录 / 添加账号卡片加按钮「从本机 Marvis 客户端导入登录态」（仅 Windows；1.60.38+ 需管理员运行 magpie）
+
 ## 0.4.12 — 2026-12-23
 
 ### 「Marvis」页面：账号启用/停用 + 令牌到期倒计时 + 今日请求统计 + 风控冷却剩余
