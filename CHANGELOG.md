@@ -1,5 +1,18 @@
 # 更新记录
 
+## 0.4.3 — 2026-12-23
+
+### 默认 uskey 切回 504（v1）—— 我们签的 524（v2）会被上游 4100404
+
+- 实测（官方抓包对照，2026-12-23 21:xx）：
+  · 官方 524 票 + 官方设备 → 200
+  · 同一台设备把 uskey 换成我们 mint 的 524 票 → 4100404（换回 504 票 → 200）
+  · 原因：v2 TLV 里 dev18 / head4 / tail8 不是随机字节，服务端校验（单独改任一个 → 4100404）；算法尚未还原
+- `mintUskey()` 默认回 `mintUskeyV1`（504）；`opts.v2 === true` 才走 `mintUskeyV2`
+- `examples/uskey-service/uskey_service.py`：`MARVIS_USKEY_V1` 默认开（`=0` 才切 524）
+- `bus_info` 规则修正：**空字段要省略**（官方 8 条 chat 样本里 conv/resp 都为空的那条，bus_info 没有 marvisConversationID/marvisResponseID 两段）—— 文档/注释已写
+- 测试：uskey-v2 断言改（默认 504 / opts.v2 出 524）
+
 ## 0.4.2 — 2026-12-23
 
 ### 不再自动换设备；改成账号卡片上的「更换 QIMEI36」按钮

@@ -17,8 +17,9 @@ const toStd = (s) => {
   return out
 }
 
-test("默认出 524 字符（官方 v2）；v1 仍是 504；selftest 504", () => {
-  const v2 = mintUskey(Q, BUS)
+test("0.4.3 起默认出 504 字符（v1）；v2 需 opts.v2；selftest 504", () => {
+  assert.equal(mintUskey(Q, BUS).length, 504, "默认 = v1 504")
+  const v2 = mintUskey(Q, BUS, { v2: true })
   assert.equal(v2.length, 524)
   assert.ok(v2.startsWith("CsDVDCER"), "自定义 base64 前缀")
   const fixed = { dev18: Buffer.alloc(18, 3), rnd8: Buffer.alloc(8, 4), blob: Buffer.alloc(15, 5), nowMs: 1794924501000, anchorSec: 1794924501 }
@@ -29,7 +30,7 @@ test("默认出 524 字符（官方 v2）；v1 仍是 504；selftest 504", () =>
 })
 
 test("v2 结构：头部 030057040111 + dev18，总长 392 字节", () => {
-  const u = mintUskey(Q, BUS, { dev18: Buffer.alloc(18, 0x11), nowMs: 1798019422000, anchorSec: 1798019422 })
+  const u = mintUskey(Q, BUS, { v2: true, dev18: Buffer.alloc(18, 0x11), nowMs: 1798019422000, anchorSec: 1798019422 })
   const raw = Buffer.from(toStd(u), "base64")
   assert.equal(raw.length, 392)
   assert.equal(raw.subarray(0, 6).toString("hex"), "030057040111")
@@ -37,8 +38,8 @@ test("v2 结构：头部 030057040111 + dev18，总长 392 字节", () => {
 })
 
 test("v2 同输入两次 → 同结果（除随机部分外长度稳定）", () => {
-  const a = mintUskey(Q, BUS, { dev18: Buffer.alloc(18, 1), rnd8: Buffer.alloc(8, 2) })
-  const b = mintUskey(Q, BUS, { dev18: Buffer.alloc(18, 1), rnd8: Buffer.alloc(8, 2) })
+  const a = mintUskey(Q, BUS, { v2: true, dev18: Buffer.alloc(18, 1), rnd8: Buffer.alloc(8, 2) })
+  const b = mintUskey(Q, BUS, { v2: true, dev18: Buffer.alloc(18, 1), rnd8: Buffer.alloc(8, 2) })
   assert.equal(a.length, 524)
   assert.equal(b.length, 524)
   assert.notEqual(a, b, "现在时间/随机 tail 不同，仍应不同")

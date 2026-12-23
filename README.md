@@ -195,9 +195,11 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 （按钮依赖 magpie 的 cardActions，0.1.6xxx 起支持；老版本看不到按钮时可用命令行等价操作，
 见下方「手动换设备」一节。）
 
-**uskey 的长度（0.3.23 起）**：按官方客户端的 **524 字符**格式出票（2026-12-23 抓包对比对齐）——
-head 4 字节 + 0x5c + TLV 363 字节（JSON 带 `14`/`15` 等键），AES 不加 padding。
-以前 MiraiHub 那套 504 字符（head8 + 0x5a + TLV 320）保留为 `mintUskeyV1` 对照用，默认不再出。
+**uskey 的长度**：默认 **504 字符**（v1，MiraiHub 那套：head8 + 0x5a + TLV 320）。
+0.3.23 曾把默认切到官方客户端的 524 字符（v2）格式，0.4.3 又切回来了 ——
+实测我们自己 mint 的 v2 票**一律被上游 4100404**（官方抓包那枚 v2 能过，但它的
+dev18 / head4 / tail8 不是随机字节、服务端有校验，算法还没还原）；同一台设备换回 v1 就 200。
+v2 仍保留为 `mintUskeyV2`（`opts.v2 === true` 或环境 `MARVIS_USKEY_V1=0`）对照用，不再是默认。
 
 ## 一个 uskey 只能用两次
 

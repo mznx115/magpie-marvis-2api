@@ -33,8 +33,8 @@ sys.path.insert(0, os.path.join(_HERE, "qimei_pkg"))
 
 from uskey_local import mint_uskey, mint_uskey_v2  # noqa: E402
 
-# v2（官方 524）默认；设 MARVIS_USKEY_V1=1 可退回旧的 504（对照用）
-USKEY_V1 = os.environ.get("MARVIS_USKEY_V1") == "1"
+# 0.4.3 起默认 504（v1，上游接受）；设 MARVIS_USKEY_V1=0 切 524（v2，对照用）
+USKEY_V1 = os.environ.get("MARVIS_USKEY_V1", "1") != "0"
 
 CONFIG_PATH = os.environ.get("MARVIS_CONFIG") or os.path.join(_HERE, "config.json")
 STATE_PATH = os.environ.get("MARVIS_STATE") or os.path.join(_HERE, "qimei-devices.json")

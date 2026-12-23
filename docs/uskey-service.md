@@ -154,7 +154,7 @@ curl -X POST http://127.0.0.1:4617/uskey \
 # {"ok":true,"uskey":"CsDVDCER…","len":524,"qimei36":"…","qimei_source":"device:86:c6:…"}
 ```
 
-`uskey` 有 **524 字符**（0.3.23 起按官方客户端对齐；旧的 504 字符可用 `MARVIS_USKEY_V1=1` 回到对照）、`qimei_source` 不是 `none`，就说明通了。
+`uskey` 有 **504 字符**（0.4.3 起默认回到 v1，上游接受；524 的 v2 我们自己签的被 4100404，要对照设 `MARVIS_USKEY_V1=0`）、`qimei_source` 不是 `none`，就说明通了。
 
 ---
 

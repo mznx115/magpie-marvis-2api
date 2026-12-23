@@ -242,9 +242,16 @@ export function mintUskeyV2(qimei36, busInfo, opts = {}) {
   return out;
 }
 
-/** 默认出官方 524 字符票；opts.v1 === true 走旧的 504（兼容 / 对照用） */
+/**
+ * 默认出 504 字符票（v1）—— 上游接受这一版。
+ *
+ * ⚠ 0.3.23 曾把默认切成官方 524 字符票（v2），0.4.3 改回 504：
+ *   实测我们自己 mint 的 v2 票**一律 4100404**（官方抓包里那枚 v2 能 200，但它的
+ *   dev18 / head4 / tail8 不是随机字节、服务端会校验，我们还没搞清算法）；
+ *   把同一台设备的 uskey 换成 v1 就 200。所以 v2 只留作对照，opts.v2 === true 才走。
+ */
 export function mintUskey(qimei36, busInfo, opts = {}) {
-  return opts.v1 ? mintUskeyV1(qimei36, busInfo, opts) : mintUskeyV2(qimei36, busInfo, opts);
+  return opts.v2 === true ? mintUskeyV2(qimei36, busInfo, opts) : mintUskeyV1(qimei36, busInfo, opts);
 }
 
 // ---------- 自检：固定输入，应与 Python 完全一致 ----------
