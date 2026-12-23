@@ -194,6 +194,10 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 （`MARVIS_ROTATE_AFTER_MIN` / `MARVIS_ROTATE_COOLDOWN_MIN` / `MARVIS_ROTATE_MAX_DAY` 可调）。
 见 [docs/uskey-service.md](./docs/uskey-service.md)。
 
+**uskey 的长度（0.3.23 起）**：按官方客户端的 **524 字符**格式出票（2026-12-23 抓包对比对齐）——
+head 4 字节 + 0x5c + TLV 363 字节（JSON 带 `14`/`15` 等键），AES 不加 padding。
+以前 MiraiHub 那套 504 字符（head8 + 0x5a + TLV 320）保留为 `mintUskeyV1` 对照用，默认不再出。
+
 ## 一个 uskey 只能用两次
 
 上游对 uskey 有配额：**同一个 uskey 第 3 次请求起 403**（等 75 秒仍 403，是配额不是频率）。
@@ -474,7 +478,7 @@ curl -s http://127.0.0.1:3425/v1/images/generations \
 写在哪：设置 → 插件 → 腾讯 Marvis 那一行的「选项」框（值必须是一个 JSON 对象）
 
 ```json
-{ "提示词首行替换": "You are Marvis, Tencent's AI assistant." }
+{ "提示词首行替换": "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。" }
 ```
 
 - 引号里那句就是会被写进 system 首行的文本；留空或删掉 = 内置兜底句

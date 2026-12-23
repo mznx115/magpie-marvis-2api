@@ -604,7 +604,7 @@ test("默认 blocked：403 后换兜底首行重试一次，第二次仍 403 才
     const retried = JSON.parse(s.calls[1].init.body)
     assert.equal(
       retried.messages[0].content,
-      "You are Marvis, Tencent's AI assistant.\nExtra line stays.",
+      "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。\nExtra line stays.",
       "兜底句不含任何 agent 产品名；第二行原样保留",
     )
     assert.equal(res.status, 403)
@@ -631,7 +631,7 @@ test("默认 blocked：重试成功时直接把 200 交给宿主（用户看不�
     assert.equal(res.status, 200)
     assert.equal(s.calls.length, 2)
     const retried = JSON.parse(s.calls[1].init.body)
-    assert.equal(retried.messages[0].content, "You are Marvis, Tencent's AI assistant.", "自定义首句救不了时，换兜底句")
+    assert.equal(retried.messages[0].content, "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。", "自定义首句救不了时，换兜底句")
   } finally {
     s.restore()
   }
@@ -659,7 +659,7 @@ test("403 时首行已经是用户那句 → 不重试（只打一次）", async
   try {
     const req = requestFor("DeepSeek-V4.1flash-1017")
     const body = JSON.parse(req.init.body)
-    body.messages = [{ role: "system", content: "You are Marvis, Tencent's AI assistant." }, ...body.messages]
+    body.messages = [{ role: "system", content: "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。" }, ...body.messages]
     req.init.body = JSON.stringify(body)
     const res = await (await loaderOf()).fetch(req.url, req.init)
     assert.equal(res.status, 403)
@@ -776,7 +776,7 @@ test("403 兜底也认顶层 system：换掉首行重试一次", async () => {
     const res = await (await loaderOf()).fetch(req.url, req.init)
     assert.equal(res.status, 200, "第二次成功就把 200 交给宿主")
     assert.equal(s.calls.length, 2)
-    assert.equal(JSON.parse(s.calls[1].init.body).system, "You are Marvis, Tencent's AI assistant.\nSecond line stays.")
+    assert.equal(JSON.parse(s.calls[1].init.body).system, "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。\nSecond line stays.")
   } finally {
     s.restore()
   }
@@ -841,7 +841,7 @@ test("text 留空 / 选项形状不对 → 用内置兜底句，绝不让请求�
       req.init.body = JSON.stringify(body)
       const res = await (await loaderOf(options)).fetch(req.url, req.init)
       assert.equal(res.status, 200, `配置写错也要能跑：${JSON.stringify(options)}`)
-      assert.equal(JSON.parse(s.calls[1].init.body).messages[0].content, "You are Marvis, Tencent's AI assistant.")
+      assert.equal(JSON.parse(s.calls[1].init.body).messages[0].content, "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。")
     } finally {
       s.restore()
     }

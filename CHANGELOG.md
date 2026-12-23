@@ -1,5 +1,14 @@
 # 更新记录
 
+## 0.3.23 — 2026-12-23
+
+### 对齐官方客户端：uskey 改出 524 字符 + 兜底首行改官方
+
+- `local-uskey.mjs` 新增 v2（官方 524 字符）：head4(3 随机 + 0x01) + `0x5c` + TLV 363（不带总长字段；JSON 137 字节含 `14` 代理 / `15`；设备名 15 字节；尾部 15 字节）；AES-128-CBC 关闭 autoPadding（stream 368 是 16 的整数倍）
+- `mintUskey()` 默认出 v2（524）；老的 504 保留为 `mintUskeyV1`（selftest 仍用它）
+- 兜底首行 `FALLBACK_FIRST_LINE` 改为官方客户端 system 首段原话（`你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。…`）；README 示例同步
+- 测试：新增 `tests/uskey-v2.test.mjs`（3 条）；依赖兜底句的断言改成新文本
+
 ## 0.3.22 — 2026-12-23
 
 **改（Accept-Encoding 按运行时可解能力发 zstd）**

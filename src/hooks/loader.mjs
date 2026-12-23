@@ -88,8 +88,8 @@ const CONTENT_FILTER_HINT =
 // 老版本存下的 `{ "firstLine": { "text": "…", "mode": "…" } }` 仍然读。
 // 留空 = 内置兜底句。整行替换：只换 system 消息的第一行，第二行起原样。
 
-/** 内置兜底首行：不含任何 agent 产品名（实测 200） */
-const FALLBACK_FIRST_LINE = "You are Marvis, Tencent's AI assistant."
+/** 内置兜底首行：官方客户端 system 首段（`# 角色定位` 下那一句起）；不含任何 agent 产品名 **/
+const FALLBACK_FIRST_LINE = "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。"
 
 
 /**
