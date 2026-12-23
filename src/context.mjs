@@ -205,6 +205,16 @@ export const PLUGIN_OPTIONS = Object.freeze([
     placement: "top",
   }),
   Object.freeze({
+    key: "qimei_fresh",
+    label: "Request a new QIMEI36 for every request (fallback)",
+    labels: {
+      zh: "每请求新 QIMEI36（备用）",
+      "zh-TW": "每請求新 QIMEI36（備用）",
+    },
+    default: false,
+    placement: "top",
+  }),
+  Object.freeze({
     key: "first_line_always",
     label: "Rewrite the first line of every request",
     labels: { zh: "每个请求都改写首行（文本在「选项」里）" },

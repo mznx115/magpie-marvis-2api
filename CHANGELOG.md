@@ -1,5 +1,17 @@
 # 更新记录
 
+## 0.4.7 — 2026-12-23
+
+### 插件开关 + 取官方 qimei36 的脚本与文档
+
+- 新插件选项 `qimei_fresh`（中文 label「每请求新 QIMEI36（备用）」，默认关）：
+  开 = 忽略固定设备，每请求新申请 qimei36（0.4.4 的备用方案）；关 = 用 `MARVIS_QIMEI36`，没设自动回落到 fresh
+- `llmHeaders` → `pairOf(busInfo, guid, { fresh })` 透传开关
+- 新脚本 `scripts/get-official-qimei.ps1`（纯英文、FileShare.ReadWrite 读被占用的 beacon db）：
+  从官方客户端 `%APPDATA%\Tencent\Marvis\db\bc_0WIN06Y06DKV1IUQ_0e.db*` / Cookies 里取 qimei36
+- 文档：README 新增「设备指纹（qimei36）怎么来」——固定设备的获取步骤（脚本 / 手动 / 环境变量）、
+  两种模式说明、开关表；docs/install.md 同步；「更换 QIMEI36」按钮段改成「= 清本地冷却」
+
 ## 0.4.6 — 2026-12-23
 
 ### 支持固定设备：`MARVIS_QIMEI36`（官方客户端提取的 qimei 长期可信）

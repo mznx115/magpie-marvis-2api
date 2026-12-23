@@ -11,7 +11,7 @@
 插件本体        装上去就有（额度、模型列表、对外模型、首行改写都在里面）
 登录态          你自己 QQ/微信 登录一次（30 天，自动续）
 出票            内建，不需要配（0.2.85 起）
-qimei36         内建，按账号自动派生（0.2.85 起）
+qimei36         默认每请求现申请一枚（0.4.4 起）；想长期稳定：填 MARVIS_QIMEI36（官方客户端那枚）
 ```
 
 搞定后：额度可见、模型可选、对话能通、每日额度 1000 万计费 token。
@@ -51,11 +51,11 @@ magpie plugin list
 第一次对话会慢一点（约 600ms，在向上游申请设备指纹），之后每次 0.7ms，
 magpie 重启后读回磁盘缓存 3ms。
 
-### 设备指纹：算法生成，不用真机
+### 设备指纹（qimei36）
 
-插件不读客户端 DLL、不读系统标识，也不用任何真机 qimei：
-每个账号一台虚拟设备（MAC 由 openid 的 sha256 派生），按它申请 qimei36 并现签 uskey。
-（以前那个把 Marvis 客户端 `native/` 目录拷进来的做法已经去掉。）
+0.4.4 起每请求现申请一枚新 qimei36（上游 12-23 新规「刚申请就要用上」）。
+它只能发 1~3 次就会被 4100404；**长期稳定用 `MARVIS_QIMEI36`**（从官方客户端取的那枚）。
+获取方法与开关见根目录 README「设备指纹（qimei36）怎么来」。
 
 ### 可选：自建出票桥
 
@@ -80,12 +80,16 @@ systemctl daemon-reload && systemctl restart magpie
 
 ---
 
-## 3. 设备指纹（自动派生）
+## 3. 设备指纹（qimei36）
 
-**不需要你准备。** 每个账号的设备标识由它的 `originOpenID` 确定性派生：
-同一账号永远同一台虚拟设备，重启、换机器、删缓存都不会变。
+两种模式（供应商卡片里的插件开关 `每请求新 QIMEI36（备用）` 切）：
 
-多个账号之间互相独立，不会因为共用设备被上游判定为批量操作。
+- **固定 qimei36（推荐）**：`MARVIS_QIMEI36=<36位hex>` 环境变量。
+  从装了官方 Marvis 客户端的 Windows 上取：`powershell -ExecutionPolicy Bypass -File scripts\get-official-qimei.ps1`
+  （或手工去 `%APPDATA%\Tencent\Marvis\db\bc_0WIN06Y06DKV1IUQ_0e.db*` 里搜 `"q36":"…"`）。
+  详细说明见 README「设备指纹（qimei36）怎么来」。
+- **每请求新 qimei36（备用，默认）**：不设 `MARVIS_QIMEI36` 就自动走这条；
+  也可以在插件开关里强制打开（`qimei_fresh`）。
 
 ## 4. 登录
 

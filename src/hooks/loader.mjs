@@ -88,6 +88,20 @@ const CONTENT_FILTER_HINT =
 // 老版本存下的 `{ "firstLine": { "text": "…", "mode": "…" } }` 仍然读。
 // 留空 = 内置兜底句。整行替换：只换 system 消息的第一行，第二行起原样。
 
+/**
+ * 设备 qimei 模式开关（`qimei_fresh`，默认关）：
+ *   false → 用固定设备（环境变量 `MARVIS_QIMEI36`），没设则自动走 fresh
+ *   true  → 忽略固定设备，**每个请求现申请一枚新 qimei36**（0.4.4 起的备用方案）
+ */
+function qimeiFreshOption(input) {
+  try {
+    const v = input?.magpie?.option?.(PROVIDER, "qimei_fresh")
+    return v === true
+  } catch {
+    return false
+  }
+}
+
 /** 内置兜底首行：官方客户端 system 首段（`# 角色定位` 下那一句起）；不含任何 agent 产品名 **/
 const FALLBACK_FIRST_LINE = "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。"
 
@@ -437,6 +451,7 @@ export function loaderHook(input, options = {}) {
             // ⚠ 用**最终要发的 body**（payload）而不是原始 init.body：
             //   重试时 payload 里的 model 才是真正发出去的那个，归一也在这里一次做完。
             const requestMeta = requestIdentity(payload)
+            requestMeta.qimeiFresh = qimeiFreshOption(input)
             headers = await llmHeaders(creds, requestMeta)
           } catch (err) {
             throw new HeaderUnavailable(err?.message ?? String(err))

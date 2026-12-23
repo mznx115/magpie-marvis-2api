@@ -27,7 +27,7 @@ test("auth.options 里确实带着这两个开关（卡片上才有一行可点�
   const auth = authHooks({}, {})
   assert.ok(Array.isArray(auth.options), "auth.options 必须是数组，否则 magpie 一个开关都不画")
   const keys = auth.options.map((o) => o.key)
-  assert.deepEqual(keys, ["first_line_fallback", "first_line_always"])
+  assert.deepEqual(keys, ["first_line_fallback", "qimei_fresh", "first_line_always"])
   assert.equal(PLUGIN_OPTIONS, auth.options, "同一份声明，别在别处再抄一遍")
 })
 
@@ -97,4 +97,5 @@ test("默认值就是「被拦才兜底」：fallback 开、always 关", () => {
   assert.equal(byKey.first_line_fallback.default, true, "默认要能在没配置时救回 403")
   assert.equal(byKey.first_line_always.default, false, "默认不能改写所有请求")
   assert.ok(byKey.first_line_always.confirm, "always 会改掉每个请求，值得一次二次确认")
+  assert.equal(byKey.qimei_fresh.default, false, "默认用固定 qimei（MARVIS_QIMEI36）；没设时自动回落 fresh")
 })

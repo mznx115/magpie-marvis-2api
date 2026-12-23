@@ -39,3 +39,15 @@ test("没设 MARVIS_QIMEI36 → 测试环境下 pairOf 不出固定设备（返�
   assert.equal(r.qimei36, "")
   assert.equal(r.uskey, "")
 })
+
+test("opts.fresh=true（插件开关 qimei_fresh）→ 即使设了 MARVIS_QIMEI36 也不走固定设备", async () => {
+  process.env.MARVIS_QIMEI36 = Q
+  delete process.env.MARVIS_USKEY_URL
+  try {
+    const r = await pairOf(BUS1, "", { fresh: true })
+    assert.notEqual(r.qimei36, Q, "开了 fresh 就不能再用固定 qimei")
+    assert.equal(r.qimei36, "", "测试环境里 fresh 路径（桥/本地生成）被关掉 → 空")
+  } finally {
+    delete process.env.MARVIS_QIMEI36
+  }
+})

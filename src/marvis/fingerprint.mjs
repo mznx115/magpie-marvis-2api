@@ -70,12 +70,13 @@ export function qimei36() {
  * @param {string} guid    设备 guid
  * @returns {{ uskey: string, qimei36: string }}
  */
-export async function pairOf(busInfo, guid = "") {
+export async function pairOf(busInfo, guid = "", opts = {}) {
   if (!busInfo) return { uskey: "", qimei36: "" }
 
   // ⓿ 固定设备（MARVIS_QIMEI36）：用一枚指定的 qimei36（比如从官方客户端提取的），
-  //    每次请求仍按本次 bus_info 现签 uskey。设了就不用下面的 fresh 生成。
-  const fixed = fixedQimei36()
+  //    每次请求仍按本次 bus_info 现签 uskey。
+  //    opts.fresh === true（插件开关 qimei_fresh）时跳过固定设备，走下面的每请求新 qimei。
+  const fixed = opts.fresh === true ? "" : fixedQimei36()
   if (fixed) {
     try {
       const uskey = mintUskey(fixed, busInfo)
