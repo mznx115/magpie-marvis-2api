@@ -296,6 +296,17 @@ export function rotationDue(rec, now, opts = {}) {
 }
 
 /**
+ * 同一账号同一时刻只允许**一个**换设备在跑：并发的多个 4100404 共用同一次换设备。
+ *
+ * 0.4.1 修的 bug（0.4.0 及以前）：`noteRiskBlocked` 是 async 的，4 个并发请求同时进
+ * 「查 state → 判 rotationDue → 等 generateQimei → 写盘」，每人都判 true、每人都生成一台新设备
+ * —— 实测 2026-12-23 19:41:12 同一秒里每个账号打出 4 行「换了一台虚拟设备」
+ * （内存 map 与 rotations 数组后写覆盖前写，只剩最后 1 台）。
+ * 现在用 in-flight map 单飞：后到的并发调用直接拿同一个 Promise。
+ */
+const rotateInFlight = new Map()
+
+/**
  * 这个账号这次被风控了（上游 4100404）。
  *
  * 首次记下时间；持续超过阈值就给它换一台虚拟设备。
@@ -305,7 +316,23 @@ export function rotationDue(rec, now, opts = {}) {
  * @returns {Promise<{rotated: boolean}>}
  */
 export async function noteRiskBlocked(openid) {
-  if (!openid || process.env.NODE_TEST_CONTEXT) return { rotated: false }
+  if (!openid || (process.env.NODE_TEST_CONTEXT && !process.env.MARVIS_ROTATE_TEST)) {
+    return { rotated: false }
+  }
+  const inflight = rotateInFlight.get(openid)
+  if (inflight) return inflight
+  const p = (async () => {
+    try {
+      return await noteRiskBlockedOnce(openid)
+    } finally {
+      if (rotateInFlight.get(openid) === p) rotateInFlight.delete(openid)
+    }
+  })()
+  rotateInFlight.set(openid, p)
+  return p
+}
+
+async function noteRiskBlockedOnce(openid) {
   const now = Date.now()
   const st = rotateState()
   const rec = st[openid] || (st[openid] = { firstBlockedAt: now, rotations: [] })
