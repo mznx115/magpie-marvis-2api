@@ -31,10 +31,8 @@ _HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _HERE)
 sys.path.insert(0, os.path.join(_HERE, "qimei_pkg"))
 
-from uskey_local import mint_uskey, mint_uskey_v2  # noqa: E402
+from uskey_local import mint_uskey  # noqa: E402
 
-# 0.4.3 起默认 504（v1，上游接受）；设 MARVIS_USKEY_V1=0 切 524（v2，对照用）
-USKEY_V1 = os.environ.get("MARVIS_USKEY_V1", "1") != "0"
 
 CONFIG_PATH = os.environ.get("MARVIS_CONFIG") or os.path.join(_HERE, "config.json")
 STATE_PATH = os.environ.get("MARVIS_STATE") or os.path.join(_HERE, "qimei-devices.json")
@@ -288,8 +286,7 @@ class H(BaseHTTPRequestHandler):
             return self._json(503, {"ok": False, "error": "qimei36 unavailable",
                                     "qimei_source": source})
         try:
-            ticket = (mint_uskey(qimei, bus_info, short=False) if USKEY_V1
-                      else mint_uskey_v2(qimei, bus_info))
+            ticket = mint_uskey(qimei, bus_info, short=False)
         except Exception as e:
             return self._json(500, {"ok": False, "error": str(e)[:200]})
         if not ticket:

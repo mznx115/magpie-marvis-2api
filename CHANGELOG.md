@@ -1,5 +1,16 @@
 # 更新记录
 
+## 0.4.5 — 2026-12-23
+
+### 撤掉 524（v2）uskey 实验版 —— 只保留 504（v1）
+
+- 删 `src/marvis/local-uskey.mjs` 的 v2 全部代码（buildWeekJsonV2 / buildTlvV2 / buildStreamV2 / mintUskeyV2）；
+  `mintUskey()` 只剩 v1
+- 删 Python 侧 `mint_uskey_v2` / `build_tlv_v2` 等（examples/uskey-service/uskey_local.py）；
+  `uskey_service.py` 去掉 `MARVIS_USKEY_V1` 开关，固定 `mint_uskey(short=False)`
+- 测试：删 tests/uskey-v2.test.mjs，新增 tests/uskey-v1.test.mjs（504 / 无 mintUskeyV2 / selftest）
+- 文档：README、docs/uskey-service.md 去掉 v2/524 说法
+
 ## 0.4.4 — 2026-12-23
 
 ### 每个请求现申请一枚新 qimei36（不再按账号缓存设备）

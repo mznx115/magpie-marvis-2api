@@ -151,10 +151,11 @@ curl http://127.0.0.1:4617/devices
 curl -X POST http://127.0.0.1:4617/uskey \
   -H 'Content-Type: application/json' \
   -d '{"bus_info":"marvisAgentTag=main&...&originOpenID=<你的openid>","guid":"<你的guid>"}'
-# {"ok":true,"uskey":"CsDVDCER…","len":524,"qimei36":"…","qimei_source":"device:86:c6:…"}
+# {"ok":true,"uskey":"CsDVDCER…","len":504,"qimei36":"…","qimei_source":"device:86:c6:…"}
 ```
 
-`uskey` 有 **504 字符**（0.4.3 起默认回到 v1，上游接受；524 的 v2 我们自己签的被 4100404，要对照设 `MARVIS_USKEY_V1=0`）、`qimei_source` 不是 `none`，就说明通了。
+`uskey` 有 **504 字符**（0.4.5 起只此一版；524 的 v2 已删）、`qimei_source` 不是 `none`，就说明通了。
+0.4.4 起每次请求请带 `"fresh": true` 让桥现生成一台新设备（不落盘）。
 
 ---
 

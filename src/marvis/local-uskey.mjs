@@ -158,101 +158,16 @@ export function mintUskeyV1(qimei36, busInfo, opts = {}) {
 }
 
 
-// ---------- 官方 524 字符票（v2；2026-12-23 从官方客户端抓包对比得出） ----------
-// 与 504（v1）同源：同样的 AES-128-CBC + TEA 双反馈 + 自定义 base64。
-// 差别都在 stream 里：
-//   v1: head8(8) + 0x5a + TLV(320，2 字节总长开头) + 7 个 0        → 336 → AES 带 padding → 2+4+32 字节增
-//   v2: head4(3 随机 + 0x01) + 0x5c + TLV(363，无总长字段)        → 368 = 16 的整数倍 → AES 不加 padding
-// v2 的 TLV 里 JSON 更长（多了 "14" 代理、"8" 进程名），设备名 15 字节，尾部多 15 字节。
-const V2_VER = "1.60.38.12"
-const V2_AGENT = "MarvisAgent.exe"
-const V2_DEVICE = "Virtual Machine"
-const V2_JSON_EXE = "sandbox_launcher.exe"
-const V2_JSON_PROXY = "127.0.0.1:8080"
-const V2_TAIL_MAGIC = 0x80
-
-export function buildWeekJsonV2(sec, { weekCount = 16, exe = V2_JSON_EXE, proxy = V2_JSON_PROXY } = {}) {
-  return Buffer.from(
-    `{"1":${weekCount},"10":0,"11":1,"12":0,"13":0,"14":"${proxy}","15":0,` +
-      `"2":${Math.trunc(sec)},"3":0,"4":0,"5":0,"6":0,"7":0,"8":"${exe}"}`,
-    "utf8"
-  );
-}
-
-export function buildTlvV2(busInfo, qimei36, opts = {}) {
-  const qb = Buffer.from(qimei36, "hex");
-  if (qb.length !== 18) throw new Error(`qimei36 必须是 36 个 hex 字符: ${qimei36}`);
-  const ts = opts.nowMs ?? Date.now();
-  const sec = opts.anchorSec ?? Math.floor(ts / 1000);
-  const ms = Buffer.alloc(8);
-  ms.writeBigUInt64BE(BigInt(ts));
-  const md5 = createHash("md5").update(String(busInfo), "utf8").digest();
-  const blob = opts.blob ?? Buffer.concat([bcdSeconds(sec), randomBytes(10)]);
-  const rnd = opts.rnd8 ?? randomBytes(8);
-  const json = buildWeekJsonV2(sec, { weekCount: opts.weekCount ?? 16, exe: opts.exe ?? V2_JSON_EXE, proxy: opts.proxy ?? V2_JSON_PROXY });
-  const jl = Buffer.alloc(2);
-  jl.writeUInt16BE(json.length);
-  const emptyMd5 = Buffer.from("d41d8cd98f00b204e9800998ecf8427e", "hex");
-  const tailByte = Buffer.from([opts.tailMagic ?? V2_TAIL_MAGIC]);
-
-  const parts = [
-    Buffer.from("00000459", "hex"),
-    Buffer.from("0010", "hex"), Buffer.from(BUSID, "ascii"),
-    Buffer.from("000a", "hex"), Buffer.from(V2_VER, "ascii"),
-    Buffer.from("0007", "hex"), Buffer.from("7800255", "ascii"),
-    Buffer.from("0012", "hex"), qb,
-    Buffer.from("0010", "hex"), md5,
-    Buffer.from("00000003", "hex"),
-    ms,
-    Buffer.from("000f", "hex"), Buffer.from(blob.subarray(0, 15)),
-    Buffer.from("0008", "hex"), rnd,
-    Buffer.from("0007", "hex"), Buffer.from("5.1.4.2", "ascii"),
-    Buffer.from("0000000f", "hex"), Buffer.from(V2_AGENT, "ascii"),
-    Buffer.from("0012", "hex"), qb,
-    Buffer.from("0000000f", "hex"), Buffer.from(V2_DEVICE, "ascii"),
-    Buffer.from("00000002", "hex"), jl,
-    json,
-    Buffer.from("0010", "hex"), emptyMd5,
-    Buffer.alloc(7), tailByte, randomBytes(7)
-  ];
-  const tlv = Buffer.concat(parts);
-  if (tlv.length !== 363) throw new Error(`v2 TLV 必须 363 字节，实际 ${tlv.length}`);
-  return tlv;
-}
-
-export function buildStreamV2(tlv) {
-  if (tlv.length !== 363) throw new Error(`v2 TLV 必须 363 字节，收到 ${tlv.length}`);
-  const head = randomBytes(4);
-  head[3] = 0x01;
-  return Buffer.concat([head, Buffer.from([0x5c]), tlv]);
-}
-
-export function mintUskeyV2(qimei36, busInfo, opts = {}) {
-  const dev18 = opts.dev18 ?? randomBytes(18);
-  if (dev18.length !== 18) throw new Error("dev18 必须 18 字节");
-  const tlv = buildTlvV2(busInfo, qimei36, opts);
-  const stream = buildStreamV2(tlv);
-  const payload = buildPayload(stream, dev18);
-  const cipher = createCipheriv("aes-128-cbc", K_AES, K_AES);
-  cipher.setAutoPadding(false);
-  const enc = Buffer.concat([cipher.update(payload), cipher.final()]);
-  const header = Buffer.concat([Buffer.from("030057040111", "hex"), dev18]);
-  const out = b64CustomEncode(Buffer.concat([header, enc]));
-  if (out.length !== 524) throw new Error(`uskey 必须 524 字符，实际 ${out.length}`);
-  return out;
-}
-
 /**
- * 默认出 504 字符票（v1）—— 上游接受这一版。
+ * 出 uskey（504 字符，v1）。
  *
- * ⚠ 0.3.23 曾把默认切成官方 524 字符票（v2），0.4.3 改回 504：
- *   实测我们自己 mint 的 v2 票**一律 4100404**（官方抓包里那枚 v2 能 200，但它的
- *   dev18 / head4 / tail8 不是随机字节、服务端会校验，我们还没搞清算法）；
- *   把同一台设备的 uskey 换成 v1 就 200。所以 v2 只留作对照，opts.v2 === true 才走。
+ * 0.3.23 曾切到官方 524 字符（v2）实验版，0.4.3 改回 504、0.4.5 把 v2 代码整个删掉：
+ * 我们签的 524 票一律被上游 4100404（官方那枚能过，但 dev18/head4/tail8 服务端有校验）。
  */
 export function mintUskey(qimei36, busInfo, opts = {}) {
-  return opts.v2 === true ? mintUskeyV2(qimei36, busInfo, opts) : mintUskeyV1(qimei36, busInfo, opts);
+  return mintUskeyV1(qimei36, busInfo, opts)
 }
+
 
 // ---------- 自检：固定输入，应与 Python 完全一致 ----------
 export function selftest() {
