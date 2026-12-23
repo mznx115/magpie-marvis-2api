@@ -743,3 +743,109 @@ def selfcheck() -> dict:
     report["ok"] = True
     return report
 
+
+
+# ---------------------------------------------------------------------------
+# v2（官方 524 字符）—— 2026-12-23 按官方客户端抓包对齐
+# ---------------------------------------------------------------------------
+# 结构与 504（v1）同源：AES-128-CBC + TEA 双反馈 + 自定义 base64。
+# 差别：stream = head4(3 随机 + 0x01) + 0x5c + TLV(363，无总长字段)
+#       TLV 里 JSON 变长（137 字节，含 "14" 代理 / "15"）、设备名 15 字节、尾部 15 字节；
+#       stream 368 是 16 的整数倍 → AES 不加 padding。
+V2_TLV_BYTES = 363
+V2_STREAM_BYTES = 368
+V2_USKEY_BYTES = 392
+V2_USKEY_CHARS = 524
+V2_SDK_VERSION = "1.60.38.12"
+V2_PROC_NAME = "MarvisAgent.exe"
+V2_DEVICE_NAME = "Virtual Machine"
+V2_ENGINE_VERSION = "5.1.4.2"
+V2_WEEK_EXE = "sandbox_launcher.exe"
+V2_WEEK_PROXY = "127.0.0.1:8080"
+V2_EMPTY_MD5 = bytes.fromhex("d41d8cd98f00b204e9800998ecf8427e")
+
+def build_week_json_v2(sec: int, count: int = 16, exe: str = None, proxy: str = None) -> bytes:
+    exe = V2_WEEK_EXE if exe is None else exe
+    proxy = V2_WEEK_PROXY if proxy is None else proxy
+    text = ('{"1":%d,"10":0,"11":1,"12":0,"13":0,"14":"%s","15":0,'
+            '"2":%d,"3":0,"4":0,"5":0,"6":0,"7":0,"8":"%s"}'
+            % (int(count), proxy, int(sec), exe))
+    out = text.encode("utf-8")
+    if len(out) != 137:
+        raise ValueError("v2 周计数 JSON 必须 137 字节，实际 %d：%r" % (len(out), text))
+    return out
+
+def build_tlv_v2(bus_info: str, qimei36: str, now_ms: int = None, rnd8: bytes = None,
+                 blob: bytes = None, anchor_sec: int = None, week_count: int = 16,
+                 exe: str = None, proxy: str = None) -> bytes:
+    qb = bytes.fromhex(qimei36)
+    if len(qb) != 18:
+        raise ValueError("qimei36 必须是 36 个 hex 字符（18 字节）：%r" % qimei36)
+    ts = int(time.time() * 1000) if now_ms is None else int(now_ms)
+    sec = ts // 1000 if anchor_sec is None else int(anchor_sec)
+    js = build_week_json_v2(sec, week_count, exe, proxy)
+    bl = blob if blob is not None else bcd_seconds(sec) + os.urandom(10)
+    rnd = rnd8 if rnd8 is not None else os.urandom(8)
+    parts = [
+        b"\x00\x00\x04\x59",
+        b"\x00\x10", BUSID.encode("ascii"),
+        b"\x00\x0a", V2_SDK_VERSION.encode("ascii"),
+        b"\x00\x07", APP_ID.encode("ascii"),
+        b"\x00\x12", qb,
+        b"\x00\x10", hashlib.md5(str(bus_info).encode("utf-8")).digest(),
+        b"\x00\x00\x00\x03",
+        ts.to_bytes(8, "big"),
+        b"\x00\x0f", bl[:15],
+        b"\x00\x08", rnd,
+        b"\x00\x07", V2_ENGINE_VERSION.encode("ascii"),
+        b"\x00\x00\x00\x0f", V2_PROC_NAME.encode("ascii"),
+        b"\x00\x12", qb,
+        b"\x00\x00\x00\x0f", V2_DEVICE_NAME.encode("ascii"),
+        b"\x00\x00\x00\x02", len(js).to_bytes(2, "big"),
+        js,
+        b"\x00\x10", V2_EMPTY_MD5,
+        bytes(7) + bytes([0x80]) + os.urandom(7),
+    ]
+    tlv = b"".join(parts)
+    if len(tlv) != V2_TLV_BYTES:
+        raise ValueError("v2 TLV 必须 %d 字节，实际 %d" % (V2_TLV_BYTES, len(tlv)))
+    return tlv
+
+def build_stream_v2(tlv: bytes, head4: bytes = None) -> bytes:
+    if len(tlv) != V2_TLV_BYTES:
+        raise ValueError("v2 TLV 必须 %d 字节，收到 %d" % (V2_TLV_BYTES, len(tlv)))
+    h = bytearray(head4 if head4 is not None else os.urandom(4))
+    h[3] = 0x01
+    return bytes(h) + bytes([0x5C]) + tlv
+
+def aes128_cbc_encrypt_nopad(key: bytes, iv: bytes, data: bytes) -> bytes:
+    """AES-128-CBC，不做 PKCS#7 填充（v2 的 stream 正好 16 的倍数）。"""
+    if len(data) % 16:
+        raise ValueError("v2 载荷必须是 16 的倍数：%d" % len(data))
+    w = _expand_key(key)
+    prev = iv
+    out = bytearray()
+    for i in range(0, len(data), 16):
+        prev = aes128_encrypt_block(_xor(data[i:i + 16], prev), w)
+        out += prev
+    return bytes(out)
+
+def mint_uskey_v2(qimei36: str, bus_info: str, dev18: bytes = None,
+                  now_ms: int = None, rnd8: bytes = None, blob: bytes = None,
+                  anchor_sec: int = None, week_count: int = 16,
+                  exe: str = None, proxy: str = None) -> str:
+    """官方 524 字符版本的 uskey（2026-12-23 起默认出这一版）。"""
+    if dev18 is None:
+        dev18 = os.urandom(18)
+    if len(dev18) != 18:
+        raise ValueError("dev18 必须是 18 字节，收到 %d" % len(dev18))
+    tlv = build_tlv_v2(bus_info, qimei36, now_ms=now_ms, rnd8=rnd8, blob=blob,
+                       anchor_sec=anchor_sec, week_count=week_count, exe=exe, proxy=proxy)
+    stream = build_stream_v2(tlv)
+    payload = build_payload(stream, dev18)
+    header = bytes.fromhex("030057040111") + dev18
+    out = b64_custom_encode(header + aes128_cbc_encrypt_nopad(K_AES, K_AES, payload))
+    if len(out) != V2_USKEY_CHARS or len(b64_custom_decode(out)) != V2_USKEY_BYTES:
+        raise AssertionError("v2 uskey 必须 %d 字符 / %d 字节，实际 %d / %d"
+                             % (V2_USKEY_CHARS, V2_USKEY_BYTES, len(out), len(b64_custom_decode(out))))
+    return out

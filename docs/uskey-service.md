@@ -151,10 +151,10 @@ curl http://127.0.0.1:4617/devices
 curl -X POST http://127.0.0.1:4617/uskey \
   -H 'Content-Type: application/json' \
   -d '{"bus_info":"marvisAgentTag=main&...&originOpenID=<你的openid>","guid":"<你的guid>"}'
-# {"ok":true,"uskey":"CsDVDCER…","len":504,"qimei36":"…","qimei_source":"device:86:c6:…"}
+# {"ok":true,"uskey":"CsDVDCER…","len":524,"qimei36":"…","qimei_source":"device:86:c6:…"}
 ```
 
-`uskey` 有 504 字符、`qimei_source` 不是 `none`，就说明通了。
+`uskey` 有 **524 字符**（0.3.23 起按官方客户端对齐；旧的 504 字符可用 `MARVIS_USKEY_V1=1` 回到对照）、`qimei_source` 不是 `none`，就说明通了。
 
 ---
 
