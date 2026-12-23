@@ -14,7 +14,7 @@
 //   POST /api/qimei     {"qimei36":"<36 hex | 空串>"} → 保存 / 清空
 
 import http from "node:http"
-import { readFileSync } from "node:fs"
+import { readFileSync, readdirSync, statSync } from "node:fs"
 import { fixedQimei36, readSavedQimei36, writeSavedQimei36, configDir, freshDevicePair } from "../marvis/fingerprint.mjs"
 import { BASE } from "../context.mjs"
 import { businessHeaders } from "../marvis/protocol.mjs"
@@ -47,6 +47,50 @@ async function walletOf(acct) {
     return { ok: true, total, used, avail, frozen }
   } catch (e) {
     return { ok: false, error: String(e?.message ?? e).slice(0, 120) }
+  }
+}
+
+/**
+ * 扫描本机官方 Marvis 客户端数据，找它的 qimei36（Windows: %APPDATA%\Tencent\Marvis）。
+ * 与 scripts/get-official-qimei.ps1 同一套办法：beacon db（bc_*.db / -wal）里的
+ * "q36":"…"、"A153":"…"，以及 Cookies 里的 qimei36=…。
+ * 只读、不写；找不到时返回空数组 + 说明。
+ */
+function scanOfficialQimei() {
+  const roots = []
+  const appdata = process.env.APPDATA
+  if (appdata) roots.push(join(appdata, "Tencent", "Marvis"))
+  if (process.env.MARVIS_CLIENT_DIR) roots.push(process.env.MARVIS_CLIENT_DIR)
+  const found = new Map() // qimei -> file
+  let scanned = 0
+  const walk = (dir, depth) => {
+    if (depth > 5) return
+    let ents = []
+    try { ents = readdirSync(dir, { withFileTypes: true }) } catch { return }
+    for (const e of ents) {
+      const p = join(dir, e.name)
+      if (e.isDirectory()) { walk(p, depth + 1); continue }
+      try {
+        const st = statSync(p)
+        if (st.size > 40 * 1024 * 1024) continue
+        scanned += 1
+        const text = readFileSync(p).toString("latin1")
+        for (const re of [/q36"\s*:\s*"([0-9a-fA-F]{36})"/g, /A153"\s*:\s*"([0-9a-fA-F]{36})"/g, /qimei36=([0-9a-fA-F]{36})/g]) {
+          let m
+          while ((m = re.exec(text))) {
+            const q = m[1].toLowerCase()
+            if (!found.has(q)) found.set(q, p)
+          }
+        }
+      } catch { /* 被占用/没权限 → 跳过 */ }
+    }
+  }
+  for (const r of roots) walk(r, 0)
+  return {
+    found: [...found.entries()].map(([qimei36, file]) => ({ qimei36, file })),
+    scanned,
+    roots,
+    hint: found.size ? "" : "没找到：先安装并登录过官方 Marvis 客户端（Windows），或在装有客户端的机器上跑 scripts/get-official-qimei.ps1",
   }
 }
 
@@ -198,6 +242,15 @@ async function handle(req, res) {
         return
       }
       sendJson(res, 200, { ok: true, uskey, len: uskey.length, qimei36, qimei_source: "fresh", backend: "node" })
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
+    }
+    return
+  }
+
+  if (req.method === "POST" && path === "/api/qimei/from-official") {
+    try {
+      sendJson(res, 200, scanOfficialQimei())
     } catch (e) {
       sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
     }

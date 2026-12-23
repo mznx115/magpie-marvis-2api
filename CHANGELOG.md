@@ -1,5 +1,15 @@
 # 更新记录
 
+## 0.4.11 — 2026-12-23
+
+### 「Marvis」页面：一键从本机官方客户端读取 QIMEI36
+
+- 3439 服务新 `POST /api/qimei/from-official`：扫描 `%APPDATA%\Tencent\Marvis`（以及 `MARVIS_CLIENT_DIR`）
+  —— beacon db（`bc_*.db*` 里的 `"q36"` / `"A153"`）和 Cookies（`qimei36=`）→ 返回候选 qimei36 列表 + 来源文件
+  （与 `scripts/get-official-qimei.ps1` 同一套办法；扫描在服务端 fs 直读，被客户端占用的文件 Node 也能共享读）
+- 页面 QIMEI36 卡片加按钮「从本机 Marvis 客户端读取」：点一下扫描，候选项列出来、点一枚即填入输入框，再点保存生效
+- 找不到时提示：先安装并登录过官方 Marvis 客户端（Windows），或到有客户端的机器上跑脚本
+
 ## 0.4.10 — 2026-12-23
 
 ### 出票并进 3439 服务 + 页面重做（白底磨砂玻璃 / 每账号卡片 / 汇总 / 去 openid / 修供应商按钮）

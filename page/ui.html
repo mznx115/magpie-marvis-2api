@@ -157,8 +157,10 @@
       <div class="row" style="margin-top:12px">
         <button id="save">保存</button>
         <button id="clear" class="ghost">清空（改用每请求新申请）</button>
+        <button id="fromOfficial" class="ghost" title="扫描本机官方 Marvis 客户端数据，读出它用的 qimei36">从本机 Marvis 客户端读取</button>
         <span id="state"></span>
       </div>
+      <div id="cand" class="row" style="margin-top:10px"></div>
       <div class="now" id="now">读取中…</div>
     </div>
   </section>
@@ -253,6 +255,33 @@ $("save").onclick = async () => {
 $("clear").onclick = async () => {
   input.value = ""
   $("save").onclick()
+}
+
+// 一键从本机官方 Marvis 客户端读 qimei36（服务端扫 %APPDATA%\Tencent\Marvis）
+$("fromOfficial").onclick = async () => {
+  say("正在扫描本机 Marvis 客户端数据…")
+  try {
+    const r = await fetch("api/qimei/from-official", { method: "POST" })
+    const d = await r.json()
+    const list = d.found || []
+    if (!list.length) {
+      say(d.hint || "没找到", "err")
+      return
+    }
+    say("找到 " + list.length + " 枚，点一下即填入输入框（再点「保存」生效）", "ok")
+    const box = $("cand")
+    box.innerHTML = ""
+    for (const it of list) {
+      const b = document.createElement("button")
+      b.className = "ghost small"
+      b.textContent = it.qimei36
+      b.title = it.file || ""
+      b.onclick = () => { input.value = it.qimei36; say("已填入，点「保存」生效", "ok") }
+      box.appendChild(b)
+    }
+  } catch (e) {
+    say("扫描失败：" + e, "err")
+  }
 }
 
 // ---- 账号与余量 ----
