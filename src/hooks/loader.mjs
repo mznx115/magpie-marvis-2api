@@ -11,7 +11,7 @@
 
 import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS, IMAGE_SLOT } from "../context.mjs"
 import { llmHeaders } from "../marvis/protocol.mjs"
-import { noteRiskBlocked, clearRiskBlocked, riskCooldownLeft, noteRiskCooldown, clearRiskCooldown } from "../marvis/fingerprint.mjs"
+import { riskCooldownLeft, noteRiskCooldown, clearRiskCooldown } from "../marvis/fingerprint.mjs"
 import { ImageError, generateImages } from "../marvis/image.mjs"
 import { normalizeTools } from "../marvis/tool-schema.mjs"
 import { InvalidImageError, normalizeMessages } from "../marvis/images.mjs"
@@ -650,7 +650,6 @@ export function loaderHook(input, options = {}) {
 
         if (response.ok) {
           try {
-            clearRiskBlocked(creds.openid)
             clearRiskCooldown(creds.openid)
           } catch { /* 清计时失败不影响请求 */ }
           // 回显**展示名**而不是线上槽位名：插件对外声明的 id 是
@@ -710,23 +709,17 @@ export function loaderHook(input, options = {}) {
           //   4xx 才会被当成「这个账号这次不行」，按路由换下一个账号。
           //   风控本身是设备/出口级的，换账号多半也没用，但至少不会连坐。
           //
-          // 自愈：同一账号持续被风控超过阈值（默认 15 分钟）→ 给它换一台算法生成的虚拟设备
+          // 0.4.2 起不再自动换设备：只记本地冷却，换不换设备由用户在账号卡片上点「更换 QIMEI36」
           let rotatedNote = ""
           /** @type {Record<string,string>} */
           let riskHeaders = {}
           try {
-            const rot = await noteRiskBlocked(creds.openid)
-            if (rot && rot.rotated) {
-              rotatedNote = "已为该账号更换了一台虚拟设备（下次请求生效）。"
-              clearRiskCooldown(creds.openid) // 新设备 → 冷却梯子从第一档重新算
-            } else {
-              const cd = noteRiskCooldown(creds.openid)
-              if (cd.ms > 0) {
-                rotatedNote = `本地冷却 ${Math.round(cd.ms / 60000)} 分钟（期间不再向上游发请求）。`
-                riskHeaders = { "retry-after": String(Math.max(1, Math.ceil(cd.ms / 1000))) }
-              }
+            const cd = noteRiskCooldown(creds.openid)
+            if (cd.ms > 0) {
+              rotatedNote = `本地冷却 ${Math.round(cd.ms / 60000)} 分钟（期间不再向上游发请求）。如需换设备：在面板该账号卡片上点「更换 QIMEI36」。`
+              riskHeaders = { "retry-after": String(Math.max(1, Math.ceil(cd.ms / 1000))) }
             }
-          } catch { /* 冷却/自愈失败不影响这次的 429 */ }
+          } catch { /* 冷却记录失败不影响这次的 429 */ }
           return errorResponse(
             429,
             "risk_blocked",

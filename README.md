@@ -188,11 +188,12 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 同一 qimei36 挂多个号会被上游看成"一台设备批量操作"，所以按账号各一台。
 
 某台设备的 qimei36 若被上游风控（403 4100404），换一台生成的设备即可。
-插件会自动做：同一账号连续被风控（4100404）超过 120 分钟仍未解封 → 给它换一台新的
-算法生成设备（新 MAC → 新 qimei36，写回 `marvis-qimei-cache.json`），下次请求生效；
-一次成功应答就把计时清零。每账号 24 小时最多轮换 4 次、两次之间至少隔 60 分钟
-（`MARVIS_ROTATE_AFTER_MIN` / `MARVIS_ROTATE_COOLDOWN_MIN` / `MARVIS_ROTATE_MAX_DAY` 可调）。
-见 [docs/uskey-service.md](./docs/uskey-service.md)。
+**0.4.2 起不再自动换设备** —— 风控只记本地冷却（见下），换不换由你决定：
+在 magpie 面板 → 供应商 → marvis → **该账号卡片上点「更换 QIMEI36」**，
+立即生成一台新的算法生成设备（新 MAC → 新 qimei36，写回 `marvis-qimei-cache.json`）
+并清掉该账号的本地冷却，下次请求生效。连点只换一次（同一 openid 单飞）。
+（按钮依赖 magpie 的 cardActions，0.1.6xxx 起支持；老版本看不到按钮时可用命令行等价操作，
+见下方「手动换设备」一节。）
 
 **uskey 的长度（0.3.23 起）**：按官方客户端的 **524 字符**格式出票（2026-12-23 抓包对比对齐）——
 head 4 字节 + 0x5c + TLV 363 字节（JSON 带 `14`/`15` 等键），AES 不加 padding。
@@ -249,9 +250,12 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 （`MARVIS_COOLDOWN_FIRST_MIN` / `MARVIS_COOLDOWN_MAX_MIN` 可调；`MARVIS_COOLDOWN_DISABLE=1` 关掉。）
 状态文件 `<magpie 配置目录>/marvis-risk-cooldown.json`。
 
-**自动换设备（0.3.13+）**：同一账号连续被 `4100404` 超过 **120 分钟** 仍未解封，插件会自动给它
-换一台算法生成的虚拟设备（新 MAC → 新 qimei36），一次成功应答就清零计时；换完新设备的冷却梯子从头算。
-（`MARVIS_ROTATE_AFTER_MIN` / `MARVIS_ROTATE_COOLDOWN_MIN` / `MARVIS_ROTATE_MAX_DAY` 可调。）
+**手动换设备（0.4.2 起）**：**不再自动换** —— 再被 `4100404` 只记上面的本地冷却。
+要换设备：在 magpie 面板该账号卡片上点 **「更换 QIMEI36」**（`auth.action`）。
+点完立刻生成新 qimei36（写回 `marvis-qimei-cache.json`）并清掉本地冷却，下次请求生效。
+按钮看不到 = magpie 版本太旧（需要支持 cardActions 的 0.1.6xxx+）。
+命令行等价：`node --input-type=module -e 'import {rotateQimeiNow} from "./src/marvis/fingerprint.mjs"; console.log(await rotateQimeiNow("<openid>"))'`
+（运行目录 `/opt/magpie-marvis-2api`，`MAGPIE_CONFIG` 指向 magpie 配置目录）。
 
 ## 并发（concurrency）
 

@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.4.2 — 2026-12-23
+
+### 不再自动换设备；改成账号卡片上的「更换 QIMEI36」按钮
+
+- `loader`：4100404 只记本地冷却（10/20/40/80/120 梯子不变），**不再调用自动换设备**；成功应答只清冷却
+- 删除 `noteRiskBlocked` / `rotationDue` / `clearRiskBlocked` 与 `marvis-risk-rotate.json` 状态读写
+  （2026-12-23 19:41 实测：三账号冷却中被并发打时自动换设备，同一秒换 4 台还是被拦 → 该由人决定）
+- 新 `rotateQimeiNow(openid)`：随机 MAC → `generateQimei` → 写 `marvis-qimei-cache.json` → 清该账号本地冷却；
+  per-openid 单飞（连点/并发只换 1 台）；失败返回 `{rotated:false, error}`
+- 新 `auth.action`（`src/hooks/action.mjs`）+ `usage()` 的 `actions`（仅 `ctx.magpie.cardActions === true` 时带）：
+  账号卡片上 1 个按钮「更换 QIMEI36」，带二次确认
+- 测试：新增 `tests/action-hook.test.mjs`（5 条）；`tests/rotate-dedupe.test.mjs` 重写为 `rotateQimeiNow`
+  （6 条：单飞 / 写缓存 / 清冷却 / 失败 / 多账号）；删除 `tests/fingerprint-rotate.test.mjs`
+
 ## 0.4.1 — 2026-12-23
 
 ### 修：并发 4100404 同一账号一秒内换多台设备

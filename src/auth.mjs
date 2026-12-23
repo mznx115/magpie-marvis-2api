@@ -10,6 +10,7 @@ import { methods } from "./hooks/methods.mjs"
 import { refreshHook } from "./hooks/refresh.mjs"
 import { loaderHook } from "./hooks/loader.mjs"
 import { usageHook } from "./hooks/usage.mjs"
+import { actionHook } from "./hooks/action.mjs"
 
 export function authHooks(input, options = {}) {
   return {
@@ -22,6 +23,8 @@ export function authHooks(input, options = {}) {
     options: PLUGIN_OPTIONS,
     refresh: refreshHook(),
     loader: loaderHook(input, options),
-    usage: usageHook(),
+    usage: usageHook(input),
+    // 账号卡片按钮（更换 QIMEI36）—— host 支持 cardActions 时才会显示
+    action: actionHook(),
   }
 }
