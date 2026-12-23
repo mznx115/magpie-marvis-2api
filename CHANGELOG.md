@@ -1,5 +1,17 @@
 # 更新记录
 
+## 0.4.4 — 2026-12-23
+
+### 每个请求现申请一枚新 qimei36（不再按账号缓存设备）
+
+- 2026-12-23 上游新规：**qimei36「刚申请就要用上」** —— 同一枚 qimei 复用 1~2 次后回 4100404
+  （实测：每请求新 qimei 连打 5 次全 200；同一枚打第 2~3 次被拦；官方设备除外）
+- `fingerprint.pairOf()` 重写：每次请求 → 出票桥 `fresh:true` 现生成一台新设备（不落盘）
+  → 桥不可用时本地随机 MAC 现申请；不再读/写 `marvis-qimei-cache.json` 做请求设备
+- `uskey-service.fetchPair(..., {fresh:true})` 传 `fresh` 字段给桥；
+  `uskey-bridge.py` / `examples/uskey_service.py` 支持 `fresh`（随机 MAC → synth_qimei → 当次出票，不写 devices 表）
+- 出票桥仍默认 504（v1）uskey
+
 ## 0.4.3 — 2026-12-23
 
 ### 默认 uskey 切回 504（v1）—— 我们签的 524（v2）会被上游 4100404

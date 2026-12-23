@@ -60,61 +60,33 @@ export function qimei36() {
 
 
 /**
- * 一次取回「uskey + 同源 qimei36」。
+ * 一次取回「uskey + 同源 qimei36」—— **每次调用都现申请一枚新 qimei36**。
  *
- * 优先问出票服务（v4 起会按 bus_info 的 originOpenID 分配设备），
- * 失败时退回到各自独立取，保证行为与旧版一致（不会因为新逻辑挂掉请求）。
+ * 2026-12-23 起上游要求「qimei 刚申请就要用上」：同一枚 qimei 复用 1~2 次后
+ * 就会 4100404（实测：每请求新 qimei 连打 5 次全 200；同一枚打第 2~3 次就被拦）。
+ * 所以不再按账号缓存设备 —— 每次请求：随机 MAC → 新 qimei36 → 按本次 bus_info 现签 uskey。
  *
  * @param {string} busInfo 含 originOpenID 的 bus_info
  * @param {string} guid    设备 guid
  * @returns {{ uskey: string, qimei36: string }}
  */
 export async function pairOf(busInfo, guid = "") {
-  const openid = openidOfBusInfo(busInfo)
-  // ① 本地签：qimei36 每账号固定，缓存过就直接算，省掉一次 HTTP 往返
-  if (busInfo && openid) {
-    const cached = qimeiCache.get(openid)
-    if (cached) {
-      try {
-        const uskey = mintUskey(cached, busInfo)
-        if (uskey) return { uskey, qimei36: cached }
-      } catch {
-        // 签不出来（长度不对等）就作废缓存，落回服务端
-        qimeiCache.delete(openid)
-      }
-    }
-  }
-  // ② 问本机出票桥，顺带把 qimei36 记下来
-  if (busInfo) {
-    const p = await fetchPair(busInfo, guid)
-    if (p.uskey) {
-      if (openid && p.qimei36) {
-        qimeiCache.set(openid, p.qimei36)
-        saveQimeiCache()
-      }
-      return p
-    }
-  }
+  if (!busInfo) return { uskey: "", qimei36: "" }
+  // ① 出票桥：fresh:true 让它现生成一台新设备（不落盘、不复用）
+  const p = await fetchPair(busInfo, guid, { fresh: true })
+  if (p.uskey) return p
 
-  // ③ 出票桥不可用（没部署 / 没启动 / 超时）→ 本地向上游申请，完全自包含。
-  //    同一个 openid 派生出固定 MAC，所以设备指纹跨请求稳定。
-  //
-  //    ⚠ 测试环境必须关掉：单元测试会把全局 fetch 换成 mock 来数调用次数，
-  //      这条路径一旦跑起来就会污染那些计数（曾经让 37 个测试失败）。
-  if (busInfo && openid && localQimeiEnabled()) {
+  // ② 出票桥不可用（没部署 / 没启动 / 超时）→ 本地生成：随机 MAC → 新 qimei → 现签。
+  //    ⚠ 测试环境必须关掉：单元测试会把全局 fetch 换成 mock 来数调用次数。
+  if (localQimeiEnabled()) {
     const cfg = qimeiConfig()
     if (cfg) {
       try {
-        const { qimei36 } = await generateQimei(macForOpenid(openid), cfg)
+        const { qimei36 } = await generateQimei(randomMac(), cfg)
         const uskey = mintUskey(qimei36, busInfo)
-        if (uskey) {
-          qimeiCache.set(openid, qimei36)
-          saveQimeiCache()
-          return { uskey, qimei36 }
-        }
+        if (uskey) return { uskey, qimei36 }
       } catch (err) {
         // 只报一次：静默吞掉会让「算法不可用」这种问题完全看不出来
-        // （bun 不支持 chacha20 时就是这样，表现为请求 30 秒后 503）
         if (!localQimeiFailLogged) {
           localQimeiFailLogged = true
           try {

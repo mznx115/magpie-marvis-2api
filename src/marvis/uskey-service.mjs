@@ -38,7 +38,7 @@ export async function fetchUskey(busInfo, guid = "") {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bus_info: busInfo, guid }),
+      body: JSON.stringify({ bus_info: busInfo, guid, ...(opts.fresh === true ? { fresh: true } : {}) }),
       signal: AbortSignal.timeout(timeoutMs()),
     })
     if (!res.ok) return ""
@@ -80,7 +80,7 @@ export async function fetchQimei() {
  *
  * @returns {Promise<{uskey: string, qimei36: string}>}
  */
-export async function fetchPair(busInfo, guid = "") {
+export async function fetchPair(busInfo, guid = "", opts = {}) {
   // ⚠ 只在显式配置了 MARVIS_USKEY_URL 时才发请求。
   //   不默认兜到 localhost —— 单元测试会把全局 fetch 换成 mock 来数调用次数，
   //   一次多余的「探测本机出票桥」就会打乱那些计数（0.2.88 曾因此挂 37 个测试）。
@@ -90,7 +90,7 @@ export async function fetchPair(busInfo, guid = "") {
     const res = await fetch(url, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ bus_info: busInfo, guid }),
+      body: JSON.stringify({ bus_info: busInfo, guid, ...(opts.fresh === true ? { fresh: true } : {}) }),
       signal: AbortSignal.timeout(timeoutMs()),
     })
     if (!res.ok) return { uskey: "", qimei36: "" }
