@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marvis QIMEI36</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; height: 100%; }
+  body { display: grid; place-items: center; font: 13px/1.6 -apple-system, "Segoe UI", system-ui, "Noto Sans SC", sans-serif;
+         background: var(--magpie-bg, #0f141b); color: var(--magpie-fg, #e8eef7); }
+  .box { text-align: center; opacity: .8; max-width: 420px; padding: 0 16px; }
+</style>
+</head>
+<body>
+  <div class="box"><b>Marvis QIMEI36</b><div id="said">正在连接本地服务…</div></div>
+  <script src="_magpie/bridge.js"></script>
+  <script>
+  // 页面外壳的 CSP 是 connect-src 'none'（不能 fetch）。所以这是一个「带路页」：
+  // 整页跳到页面自己的本地服务（3439），界面和 API 都在那边（page/ui.html）。
+  (async () => {
+    let port = 3439;
+    let service = "";
+    try { await window.magpie?.ready } catch {}
+    try {
+      const s = window.magpie?.service;
+      if (typeof s === "string" && /^https?:\/\//.test(s)) service = s;
+    } catch {}
+    const base = (service || `http://127.0.0.1:${port}`).replace(/\/+$/, "");
+    const said = () => document.getElementById("said");
+    let tries = 0;
+    const go = () => {
+      try { location.replace(base + "/"); } catch {}
+    };
+    if (said()) said().textContent = "正在连接 " + base + " …";
+    go();
+    // 宿主还没起好时，WebKit 会静默停在带路页；隔 1.5s 再跳，最多 20 次。
+    const timer = setInterval(() => {
+      tries += 1;
+      if (tries > 20) { clearInterval(timer); if (said()) said().textContent = "连不上 " + base + "（服务没起来？）"; return; }
+      if (said()) said().textContent = "正在等待插件服务启动… (" + tries + "/20)";
+      go();
+    }, 1500);
+  })();
+  </script>
+</body>
+</html>

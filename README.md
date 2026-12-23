@@ -182,16 +182,26 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 
 参考实现（Python）在 `examples/uskey-service/`，只是给你对照用的，**不必部署**。
 
-## 设备指纹（qimei36）怎么来
+## 设备指纹（qimei36）—— 面板里填一枚，或留空每请求新申请
 
-### 推荐：固定用官方客户端那枚 qimei36（`MARVIS_QIMEI36`）
+**在哪填**：magpie 面板侧栏 → **「Marvis QIMEI36」**（本插件自带的页面）→ 大输入框里粘贴
+36 位 QIMEI36 → 「保存」。保存后不用重启，下一个请求就生效。
+
+**规则**（`fingerprint.fixedQimei36()` / `pairOf()`）：
+
+| 情况 | 用哪枚 qimei36 |
+|---|---|
+| 输入框里填了 | 每个请求都用这一枚（uskey 仍按每次请求的 bus_info 现签）|
+| 输入框留空（没填）| 每个请求现申请一枚新的（备用方案，0.4.4 起）|
+| 插件选项「每请求新 QIMEI36（备用）」打开 | **强制**每请求新申请（忽略输入框和环境变量）|
+| 环境变量 `MARVIS_QIMEI36` 设了 | 优先于输入框（高级用法）|
+
+**这枚 QIMEI36 从哪来**（要填的是官方客户端那枚）：
 
 实测（2026-12-23）：**官方客户端带出来的 qimei36 可以长期复用**（换账号、换出口连打 10+ 次全 200）；
-而我们自己新申请的 qimei 只能发 1~3 次就会被上游 4100404（见下面「备用方案」）。
+我们自己新申请、复用的 qimei 只能发 1~3 次就会被上游 4100404（见下面「备用方案」）。
 
-**怎么拿到它**（Windows，装了官方 Marvis 客户端并登录过）：
-
-1. 跑仓库里的脚本（普通 PowerShell 窗口，不用管理员）：
+1. 在一台装了官方 Marvis 客户端并登录过的 Windows 电脑上，跑仓库里的脚本：
    ```powershell
    powershell -ExecutionPolicy Bypass -File scripts\get-official-qimei.ps1
    ```
@@ -199,16 +209,15 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 2. 手动也行：打开 `%APPDATA%\Tencent\Marvis\db\`，在 `bc_0WIN06Y06DKV1IUQ_0e.db` 或它的 `-wal`
    里搜 `"q36":"…"`（或 `%APPDATA%\Tencent\Marvis\electron_data\Network\Cookies` 里搜 `qimei36=`）。
    文件被客户端占用时要用「共享读」打开（脚本已经这么做了）。
-3. 把值填进环境变量 `MARVIS_QIMEI36`：
-   - Linux（systemd）：`systemctl edit magpie` 加 `Environment=MARVIS_QIMEI36=<36位hex>` → `systemctl restart magpie`
-   - Windows：`setx MARVIS_QIMEI36 <36位hex>`（或写进 magpie 启动脚本的环境）→ 重启 magpie
+3. 把值贴到 **「Marvis QIMEI36」** 页面的输入框 → 保存。
 
-说明：
+说明与注意：
 - 这枚 qimei 是**跟那台机器（硬件画像）绑定的**：每台机器取自己那枚，别在大量机器上复制同一枚。
 - 一机多号共用同一枚实测也能过，但仍建议一机一枚。
 - 它一旦被上游风控（同样是 4100404），就重新用脚本取一枚（或换台机器取）。
+- 这个页面写的是 `<magpie 配置目录>/marvis-qimei36.json`（0600）。
 
-### 备用方案：每个请求申请一枚新 qimei36（0.4.4 起，不设 `MARVIS_QIMEI36` 时默认）
+### 备用方案：每个请求申请一枚新 qimei36（0.4.4 起，输入框留空时默认）
 
 每次请求 → 随机 MAC → 向 qimei 服务申请 qimei36 → 按本次 bus_info 现签 uskey；
 `qimei36` 与 uskey 必须同源（同一台设备），否则上游判 403。
@@ -217,14 +226,8 @@ POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36
 - 上游 2026-12-23 新规「qimei 刚申请就要用上」：同一枚 qimei 复用 1~2 次后会 4100404
 - 实测每请求新 qimei 连打 5 次全 200；同一枚新 qimei 打 2~3 次就被拦
 - 好处：不依赖官方客户端；代价：每请求申请一次（太频繁可能被 qimei 服务限流）
-
-### 切换开关（插件选项里）
-
-| 选项 | 默认 | 作用 |
-|---|---|---|
-| 每个请求申请一枚新 QIMEI36（`qimei_fresh`）| 关 | 开 = 忽略固定 qimei，每请求新申请（备用方案）；关 = 用 `MARVIS_QIMEI36`，没设就自动回落到每请求新 qimei |
-
-位置：magpie 面板 → 供应商 → marvis → 卡片里的插件选项（Off/On），点一下立刻生效，不用重启。
+- 想强制走这条：插件选项里打开「每请求新 QIMEI36（备用）」（`qimei_fresh`），
+  位置：magpie 面板 → 供应商 → marvis → 卡片里的插件选项（Off/On），点一下立刻生效。
 
 **uskey 的长度**：只有 **504 字符**（v1，MiraiHub 那套：head8 + 0x5a + TLV 320）。
 0.3.23 曾把默认切到官方客户端的 524 字符（v2），0.4.3 切回 504，**0.4.5 把 v2 代码整个删了**——
@@ -282,13 +285,9 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 （`MARVIS_COOLDOWN_FIRST_MIN` / `MARVIS_COOLDOWN_MAX_MIN` 可调；`MARVIS_COOLDOWN_DISABLE=1` 关掉。）
 状态文件 `<magpie 配置目录>/marvis-risk-cooldown.json`。
 
-**「更换 QIMEI36」按钮（0.4.2 起）**：被 `4100404` **不再自动换设备**，只记上面的本地冷却。
-在 magpie 面板该账号卡片上点 **「更换 QIMEI36」**（`auth.action`）会清掉该账号的本地冷却
-（0.4.4 起每个请求本就现申请新 qimei，所以它现在的实际作用 = 立刻解除冷却）。
-按钮看不到 = magpie 版本太旧（需要支持 cardActions 的 0.1.6xxx+）。
-命令行等价：`magpie quota action marvis/<账号> rotate-qimei`
-或 `node --input-type=module -e 'import {rotateQimeiNow} from "./src/marvis/fingerprint.mjs"; console.log(await rotateQimeiNow("<openid>"))'`
-（运行目录 `/opt/magpie-marvis-2api`，`MAGPIE_CONFIG` 指向 magpie 配置目录）。
+**手动换设备（0.4.8 起）**：被 `4100404` **不再自动换设备**，只记上面的本地冷却。
+用量卡片上的「更换 QIMEI36」按钮已撤（0.4.8）；要换设备：去面板的 **「Marvis QIMEI36」** 页面
+换一枚（或清空 → 每请求新申请）。换完要等冷却到期（第一次 10 分钟；冷却记录按账号，不清掉）。
 
 ## 并发（concurrency）
 

@@ -1,5 +1,22 @@
 # 更新记录
 
+## 0.4.8 — 2026-12-23
+
+### 新增「Marvis QIMEI36」页面（输入框填固定 QIMEI36）+ 撤掉用量卡片按钮
+
+- 新 `magpie.page`（侧栏 **「Marvis QIMEI36」**，`page/index.html` 带路页 → `page/ui.html`）：
+  大输入框（占位提示写清楚）+ 保存/清空 + 当前生效状态 + 完整说明（怎么从官方客户端取）
+  · 本地服务 `src/ui/qimei-service.mjs`（127.0.0.1:3439，`GET/POST /api/qimei`），
+    存 `<magpie 配置目录>/marvis-qimei36.json`；测试环境（NODE_TEST_CONTEXT）不起监听、`server.unref()`
+- 生效规则：输入框填了 → 用这枚；留空 → 每请求申请一枚新 qimei36；
+  环境变量 `MARVIS_QIMEI36` 优先于输入框；插件选项「每请求新 QIMEI36（备用）」（`qimei_fresh`）
+  默认关，打开 = 强制每请求新申请（忽略固定值）
+- **撤掉用量卡片的「更换 QIMEI36」按钮**（`auth.action`）。删 `src/hooks/action.mjs` /
+  `usage()` 的 `actions` / `rotateQimeiNow` / `rotateInFlight` / `marvis-qimei-cache.json` 读写；
+  4100404 文案改为指向「Marvis QIMEI36」页面
+- 测试：删 action-hook / rotate-dedupe 测试；新增 fixed-qimei 文件/环境变量/fresh 用例（195 pass）
+- 文档：README「设备指纹（qimei36）」重写为「面板里填一枚，或留空每请求新申请」；docs/install.md 同步
+
 ## 0.4.7 — 2026-12-23
 
 ### 插件开关 + 取官方 qimei36 的脚本与文档

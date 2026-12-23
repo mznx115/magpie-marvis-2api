@@ -9,7 +9,6 @@
 //   只会让卡片显示「剩余额度未知」，而这个号在智能路由里等于不存在（HOOKS §三）。
 
 import { usage as buildUsage, usageWindow } from "../quota.mjs"
-import { CARD_ACTIONS } from "./action.mjs"
 import { businessHeaders } from "../marvis/protocol.mjs"
 import { BASE } from "../context.mjs"
 
@@ -57,10 +56,7 @@ function recordFailure(err) {
   }
 }
 
-export function usageHook(input) {
-  // host 支持卡片按钮才附带 actions（magpie 0.1.6xxx 起 ctx.magpie.cardActions === true）
-  const cardActions = input?.magpie?.cardActions === true
-  const withActions = (o) => (cardActions ? { ...o, actions: CARD_ACTIONS } : o)
+export function usageHook() {
   return async (getAuth) => {
     const auth = await getAuth()
     const meta = auth?.metadata ?? {}
@@ -71,7 +67,7 @@ export function usageHook(input) {
       loginType: String(meta.loginType ?? "1"),
     }
     if (!acct.accessToken || !acct.openid) {
-      return withActions({ error: "尚未登录 Marvis", windows: [] })
+      return { error: "尚未登录 Marvis", windows: [] }
     }
 
     /** @type {any} */
@@ -91,7 +87,7 @@ export function usageHook(input) {
     } catch (err) {
       recordFailure(err)
       // 读取失败不要把整次判死：返回空窗口 + error，magpie 会保留旧值
-      return withActions({ error: `读取令牌钱包失败：${/** @type {any} */ (err)?.message ?? err}`, windows: [] })
+      return { error: `读取令牌钱包失败：${/** @type {any} */ (err)?.message ?? err}`, windows: [] }
     }
 
     const total = Number(wallet.total_tokens ?? 0)
@@ -99,7 +95,7 @@ export function usageHook(input) {
     const avail = Number(wallet.avail_tokens ?? Math.max(0, total - used))
     const frozen = Number(wallet.frozen_tokens ?? 0)
 
-    return withActions(buildUsage({
+    return buildUsage({
       plan: "Marvis 令牌",
       windows: [
         // 主窗口：数量型（amount + limit）。路由排序读的就是它。
@@ -116,6 +112,6 @@ export function usageHook(input) {
           ? [usageWindow({ name: "冻结中", textOnly: true, display: `冻结 ${fmt(frozen)}` })]
           : []),
       ],
-    }))
+    })
   }
 }

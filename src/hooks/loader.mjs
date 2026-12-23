@@ -90,8 +90,8 @@ const CONTENT_FILTER_HINT =
 
 /**
  * 设备 qimei 模式开关（`qimei_fresh`，默认关）：
- *   false → 用固定设备（环境变量 `MARVIS_QIMEI36`），没设则自动走 fresh
- *   true  → 忽略固定设备，**每个请求现申请一枚新 qimei36**（0.4.4 起的备用方案）
+ *   false → 用固定设备（面板页保存的 / 环境变量 MARVIS_QIMEI36），没填则自动走每请求新 qimei
+ *   true  → 忽略固定设备，**强制每个请求现申请一枚新 qimei36**（备用方案）
  */
 function qimeiFreshOption(input) {
   try {
@@ -724,14 +724,14 @@ export function loaderHook(input, options = {}) {
           //   4xx 才会被当成「这个账号这次不行」，按路由换下一个账号。
           //   风控本身是设备/出口级的，换账号多半也没用，但至少不会连坐。
           //
-          // 0.4.2 起不再自动换设备：只记本地冷却，换不换设备由用户在账号卡片上点「更换 QIMEI36」
+          // 0.4.2 起不再自动换设备：只记本地冷却。换设备/去留由用户在面板「Marvis QIMEI36」页决定
           let rotatedNote = ""
           /** @type {Record<string,string>} */
           let riskHeaders = {}
           try {
             const cd = noteRiskCooldown(creds.openid)
             if (cd.ms > 0) {
-              rotatedNote = `本地冷却 ${Math.round(cd.ms / 60000)} 分钟（期间不再向上游发请求）。如需换设备：在面板该账号卡片上点「更换 QIMEI36」。`
+              rotatedNote = `本地冷却 ${Math.round(cd.ms / 60000)} 分钟（期间不再向上游发请求）。如需换设备：到面板的「Marvis QIMEI36」页面换一枚（留空 = 每请求新申请）。`
               riskHeaders = { "retry-after": String(Math.max(1, Math.ceil(cd.ms / 1000))) }
             }
           } catch { /* 冷却记录失败不影响这次的 429 */ }

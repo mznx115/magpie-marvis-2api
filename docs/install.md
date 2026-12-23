@@ -11,7 +11,7 @@
 插件本体        装上去就有（额度、模型列表、对外模型、首行改写都在里面）
 登录态          你自己 QQ/微信 登录一次（30 天，自动续）
 出票            内建，不需要配（0.2.85 起）
-qimei36         默认每请求现申请一枚（0.4.4 起）；想长期稳定：填 MARVIS_QIMEI36（官方客户端那枚）
+qimei36         面板「Marvis QIMEI36」页面填（官方那枚）或留空（每请求新申请）
 ```
 
 搞定后：额度可见、模型可选、对话能通、每日额度 1000 万计费 token。
@@ -54,8 +54,8 @@ magpie 重启后读回磁盘缓存 3ms。
 ### 设备指纹（qimei36）
 
 0.4.4 起每请求现申请一枚新 qimei36（上游 12-23 新规「刚申请就要用上」）。
-它只能发 1~3 次就会被 4100404；**长期稳定用 `MARVIS_QIMEI36`**（从官方客户端取的那枚）。
-获取方法与开关见根目录 README「设备指纹（qimei36）怎么来」。
+它只能发 1~3 次就会被 4100404；**长期稳定：在面板「Marvis QIMEI36」页面填官方客户端那枚**。
+获取方法与规则见根目录 README「设备指纹（qimei36）怎么来」。
 
 ### 可选：自建出票桥
 
@@ -82,14 +82,15 @@ systemctl daemon-reload && systemctl restart magpie
 
 ## 3. 设备指纹（qimei36）
 
-两种模式（供应商卡片里的插件开关 `每请求新 QIMEI36（备用）` 切）：
+**在面板的「Marvis QIMEI36」页面（侧栏）填：**
 
-- **固定 qimei36（推荐）**：`MARVIS_QIMEI36=<36位hex>` 环境变量。
-  从装了官方 Marvis 客户端的 Windows 上取：`powershell -ExecutionPolicy Bypass -File scripts\get-official-qimei.ps1`
-  （或手工去 `%APPDATA%\Tencent\Marvis\db\bc_0WIN06Y06DKV1IUQ_0e.db*` 里搜 `"q36":"…"`）。
-  详细说明见 README「设备指纹（qimei36）怎么来」。
-- **每请求新 qimei36（备用，默认）**：不设 `MARVIS_QIMEI36` 就自动走这条；
-  也可以在插件开关里强制打开（`qimei_fresh`）。
+- 填了 → 每个请求都用这一枚（推荐：官方客户端那枚；
+  取法：Windows 上 `powershell -ExecutionPolicy Bypass -File scripts\get-official-qimei.ps1`）
+- 留空 → 每个请求申请一枚新 qimei36（备用方案，0.4.4 起）
+- 插件选项「每请求新 QIMEI36（备用）」打开 → 强制每请求新申请（忽略填写的值）
+- 环境变量 `MARVIS_QIMEI36` 优先于页面里保存的值
+
+详细说明见 README「设备指纹（qimei36）怎么来」。
 
 ## 4. 登录
 
@@ -136,7 +137,7 @@ magpie 面板 → 供应商 → marvis → 编辑 → 高级（Concurrency）→
 - 也可以停 magpie 改 `~/.config/magpie/providers.json`：marvis 条目加 `"maxRPM": 20` 再起
 - 不要设太大（>30 基本没用），不要设太小（<10 会经常排队），20 左右
 
-`429` 的两种来源、本地冷却与手动换设备（0.4.2 起：不再自动换；面板该账号卡片上点「更换 QIMEI36」）
+`429` 的两种来源、本地冷却与手动换设备（面板「Marvis QIMEI36」页面换一枚；用量卡片按钮已撤）
 见 README「⚠ 一定要设：单账号每分钟请求数（maxRPM）」一节。
 
 ---

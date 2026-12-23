@@ -73,9 +73,10 @@ export function qimei36() {
 export async function pairOf(busInfo, guid = "", opts = {}) {
   if (!busInfo) return { uskey: "", qimei36: "" }
 
-  // ⓿ 固定设备（MARVIS_QIMEI36）：用一枚指定的 qimei36（比如从官方客户端提取的），
-  //    每次请求仍按本次 bus_info 现签 uskey。
-  //    opts.fresh === true（插件开关 qimei_fresh）时跳过固定设备，走下面的每请求新 qimei。
+  // ⓿ 固定设备：面板「Marvis QIMEI36」页填的 / MARVIS_QIMEI36 环境变量给的那枚
+  //    （从官方客户端取，长期可信）；每次请求仍按本次 bus_info 现签 uskey。
+  //    没填 → 走下面的每请求新 qimei（备用方案）。
+  //    opts.fresh === true（插件开关 qimei_fresh）= 强制每请求新 qimei，忽略固定设备。
   const fixed = opts.fresh === true ? "" : fixedQimei36()
   if (fixed) {
     try {
@@ -118,58 +119,45 @@ export async function pairOf(busInfo, guid = "", opts = {}) {
  * @returns {string}
  */
 export function fixedQimei36() {
-  const q = String(process.env.MARVIS_QIMEI36 || "").trim().toLowerCase()
-  return /^[0-9a-f]{36}$/.test(q) ? q : ""
+  const env = String(process.env.MARVIS_QIMEI36 || "").trim().toLowerCase()
+  if (/^[0-9a-f]{36}$/.test(env)) return env
+  return readSavedQimei36()
 }
 
-/** qimei36 按 openid 缓存 —— 同一个账号的设备指纹不会变 */
-const qimeiCache = new Map()
+/** 面板页「Marvis QIMEI36」保存的那枚：<magpie 配置目录>/marvis-qimei36.json */
+export function qimei36FilePath() {
+  return join(configDir(), "marvis-qimei36.json")
+}
 
-/**
- * 磁盘缓存文件。放在 magpie 配置目录下，和它的其它状态放一起。
- * 重启后能直接读回来，省掉「第一次请求现申请 qimei36」的 500~700ms。
- */
+/** 读面板保存的固定 qimei36（没有/格式不对 → 空串） */
+export function readSavedQimei36() {
+  try {
+    const data = JSON.parse(readFileSync(qimei36FilePath(), "utf8"))
+    const q = String(data?.qimei36 ?? "").trim().toLowerCase()
+    return /^[0-9a-f]{36}$/.test(q) ? q : ""
+  } catch {
+    return ""
+  }
+}
+
+/** 写（或清空）面板保存的固定 qimei36。传空串 = 清掉（回到每请求新 qimei）。 */
+export function writeSavedQimei36(value) {
+  const q = String(value ?? "").trim().toLowerCase()
+  if (q && !/^[0-9a-f]{36}$/.test(q)) throw new Error("QIMEI36 必须是 36 位十六进制（0-9a-f）")
+  const file = qimei36FilePath()
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp`
+  writeFileSync(tmp, JSON.stringify({ qimei36: q, at: new Date().toISOString() }, null, 2), { mode: 0o600 })
+  renameSync(tmp, file)
+  return q
+}
+
+/** magpie 配置目录（状态文件都放这里） */
 function configDir() {
   return process.env.MAGPIE_CONFIG
     || (process.env.XDG_CONFIG_HOME ? join(process.env.XDG_CONFIG_HOME, "magpie") : "")
     || join(process.env.HOME || "/root", ".config", "magpie")
 }
-
-function qimeiCacheFile() {
-  return join(configDir(), "marvis-qimei-cache.json")
-}
-
-/** 启动时读回缓存；文件不存在或坏了就当空，不影响请求 */
-function loadQimeiCache() {
-  try {
-    const data = JSON.parse(readFileSync(qimeiCacheFile(), "utf8"))
-    for (const [openid, rec] of Object.entries(data)) {
-      const q = rec && typeof rec === "object" ? rec.qimei36 : rec
-      if (typeof q === "string" && /^[0-9a-f]{36}$/i.test(q)) qimeiCache.set(openid, q)
-    }
-  } catch {
-    /* 没有缓存文件是正常情况 */
-  }
-}
-
-/** 写回磁盘；失败静默（只读挂载 / 没权限时不该让请求挂掉） */
-function saveQimeiCache() {
-  try {
-    const data = {}
-    for (const [openid, q] of qimeiCache) {
-      data[openid] = { qimei36: q, at: new Date().toISOString() }
-    }
-    const file = qimeiCacheFile()
-    mkdirSync(dirname(file), { recursive: true })
-    const tmp = `${file}.tmp`
-    writeFileSync(tmp, JSON.stringify(data, null, 2), { mode: 0o600 })
-    renameSync(tmp, file)
-  } catch {
-    /* 写不进去就算了 */
-  }
-}
-
-loadQimeiCache()
 
 let localQimeiFailLogged = false
 
@@ -216,15 +204,6 @@ function openidOfBusInfo(busInfo) {
   return m ? m[1] : ""
 }
 
-// ——— 手动换设备（账号卡片上的「更换 QIMEI36」按钮）———
-//
-// 0.4.2 起**不再自动换设备**：4100404 只记本地冷却（见下），换不换设备由用户在
-// magpie 面板该账号的卡片上点「更换 QIMEI36」决定（auth.action → rotateQimeiNow）。
-// 2026-12-23 19:41 的教训：三账号在冷却中被打时自动换设备，每个账号同一秒换了 4 台、
-// 还是被拦 —— 自动换设备救不了被盯上的出口 IP，只该由人看着决定。
-//
-// 想手工触发（不经过面板）：node --input-type=module -e 'import {rotateQimeiNow} from "./src/marvis/fingerprint.mjs"; console.log(await rotateQimeiNow("<openid>"))'
-
 function minutesEnv(name, def) {
   const v = Number(process.env[name])
   return Number.isFinite(v) && v > 0 ? v * 60_000 : def * 60_000
@@ -236,54 +215,6 @@ function randomMac() {
   b[0] = 0x02 | (b[0] & 0xfc)
   if (!b.some((x) => x)) b[5] = 1
   return [...b].map((x) => x.toString(16).padStart(2, "0")).join("")
-}
-
-/**
- * 同一个 openid 的换设备同一时刻只跑一个（单飞）：用户连点、并发调用都共用同一个 Promise。
- * （0.4.1 修的并发竞态：4 个并发调用同时通过检查 → 各生成一台 → 后写覆盖前写）
- */
-const rotateInFlight = new Map()
-
-/**
- * 立刻给这个账号换一台虚拟设备（新 MAC → 新 qimei36），并清掉它的本地风控冷却。
- * 新 qimei 写进 qimei 缓存；下一次请求 pairOf 的 ① 就会用它。
- *
- * @param {string} openid
- * @param {{generate?: (mac: string) => Promise<{qimei36: string}>}} [deps] 测试注入用
- * @returns {Promise<{rotated: boolean, qimei36?: string, error?: string}>}
- */
-export async function rotateQimeiNow(openid, deps = {}) {
-  if (!openid) return { rotated: false, error: "缺少 openid" }
-  if (process.env.NODE_TEST_CONTEXT && !process.env.MARVIS_ROTATE_TEST) {
-    return { rotated: false, error: "测试环境未放行（MARVIS_ROTATE_TEST=1）" }
-  }
-  const inflight = rotateInFlight.get(openid)
-  if (inflight) return inflight
-  const p = (async () => {
-    try {
-      const cfg = qimeiConfig()
-      if (!cfg) return { rotated: false, error: "缺少内置 qimei 配置（qimei-default.json）" }
-      const mac = randomMac()
-      const gen = deps.generate ?? ((m) => generateQimei(m, cfg))
-      const { qimei36: q } = await gen(mac)
-      if (typeof q !== "string" || !/^[0-9a-f]{36}$/i.test(q)) {
-        return { rotated: false, error: "生成的 qimei36 不合格" }
-      }
-      qimeiCache.set(openid, q)
-      saveQimeiCache()
-      try { clearRiskCooldown(openid) } catch { /* 清冷却失败不影响换设备 */ }
-      try {
-        console.error("[marvis] 手动换设备：给账号 " + openid.slice(0, 8) + " 换了一台虚拟设备（qimei " + q.slice(0, 12) + "…）")
-      } catch { /* 没有 console 就算了 */ }
-      return { rotated: true, qimei36: q }
-    } catch (e) {
-      return { rotated: false, error: String(/** @type {any} */ (e)?.message ?? e).slice(0, 160) }
-    } finally {
-      if (rotateInFlight.get(openid) === p) rotateInFlight.delete(openid)
-    }
-  })()
-  rotateInFlight.set(openid, p)
-  return p
 }
 
 // ── 设备级本地冷却（4100404 之后本地挡一段时间，不再打上游）──────────────

@@ -97,5 +97,5 @@ test("默认值就是「被拦才兜底」：fallback 开、always 关", () => {
   assert.equal(byKey.first_line_fallback.default, true, "默认要能在没配置时救回 403")
   assert.equal(byKey.first_line_always.default, false, "默认不能改写所有请求")
   assert.ok(byKey.first_line_always.confirm, "always 会改掉每个请求，值得一次二次确认")
-  assert.equal(byKey.qimei_fresh.default, false, "默认用固定 qimei（MARVIS_QIMEI36）；没设时自动回落 fresh")
+  assert.equal(byKey.qimei_fresh.default, false, "默认关（用固定 qimei）；打开 = 强制每请求新 qimei")
 })
