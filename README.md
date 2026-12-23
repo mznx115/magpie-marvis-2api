@@ -39,12 +39,12 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ```bash
 # ① 装插件（zip 解开的目录最稳；npm 未发布时用 github:）
-unzip magpie-marvis-2api-0.3.16.zip -d ~/magpie-marvis-2api-0.3.16
-magpie plugin add ~/magpie-marvis-2api-0.3.16
+unzip magpie-marvis-2api-0.5.0.zip -d ~/magpie-marvis-2api-0.5.0
+magpie plugin add ~/magpie-marvis-2api-0.5.0
 
 # ② 出票：**不需要任何配置**
 #    插件内建纯 JS 实现，装完就能用。
-#    第一次请求会向上游申请 qimei36（约 600ms），之后 1ms，并落盘缓存。
+#    QIMEI36：面板「Marvis」页面填官方那枚（固定，最快）或留空 → 每个请求现申请一枚（约 50–200ms）。
 
 # ③ 登录（服务器用「粘贴回调地址」那条）
 magpie plugin login marvis
@@ -76,6 +76,23 @@ magpie accounts          # ● marvis 账号1  令牌用量 24% …
 
 > 如果 magpie 有全局「视觉模型」设置，建议指向 `marvis/HY-Vision-2.0-instruct`；
 > DeepSeek 主路由也能识图，但 HY-Vision 更专注图片理解。
+
+## 面板里的「Marvis」页面（侧栏）
+
+插件自带一个 magpie 页面（`magpie.page`，本地服务 127.0.0.1:3439），在面板左侧 **「Marvis」**：
+
+| 模块 | 内容 |
+|---|---|
+| **账号与余量** | 每个账号一张卡片：启停按钮、登录类型、令牌到期提示、额度进度条、今日请求统计（成功 / 风控 / 其它失败）、4100404 冷却倒计时；汇总「账号数 · 总额度 · 总可用」 |
+| **额度怎么算** | 进度条用**本地实时统计**的今日计费 token（`round((in+out)/2)`，缓存命中不计）；`total` 与校准值每 **60 秒**从上游钱包校正一次；页面可见时每 **1 秒**刷新，切走即停 |
+| **登录 / 添加账号** | 说明 + 「从本机 Marvis 客户端导入登录态」按钮（**仅 Windows**，客户端 1.60.38+ 需管理员运行 magpie）；Linux/服务器上自动隐藏，提示用供应商页的「粘贴回调地址」登录 |
+| **全局 QIMEI36** | 输入框 + 保存/清空 + 「从本机 Marvis 客户端读取」（仅 Windows）；下面「当前生效」逐账号列出各自用的 QIMEI36（单独 / 跟随全局 / 每请求新申请） |
+| **账号级 QIMEI36** | 账号卡片「设置 QIMEI36」→ 二级弹窗：给该账号单独设一枚（含从本机读取），清空 = 跟随全局；优先级 账号 > 全局 |
+| **一键读 QIMEI36** | Windows 上扫描本机官方客户端（AppData / 注册表安装目录 / 各盘常见目录）读它用的 qimei36（只读客户端数据，不读内存） |
+| **启用/停用账号** | 卡片右上角按钮（走 magpie `/api/login/on|off`，需环境变量 `MAGPIE_WEB_KEY`，即 magpie 启动链接里的 `k=`） |
+
+页面 API（调试用）：`GET /api/qimei`、`POST /api/qimei`（`{qimei36, openid?}`）、`POST /api/qimei/from-official`、
+`GET /api/accounts`、`POST /api/account/toggle`、`POST /api/import-desktop`。
 
 ## 计费 / 额度
 
@@ -132,7 +149,7 @@ Marvis 免费账号 **一个号每天 1000 万计费 token**（`total_tokens`）
 ```bash
 magpie plugin add magpie-marvis-2api                       # npm（若已发布）
 magpie plugin add github:try2223/magpie-marvis-2api        # 直接从 GitHub
-magpie plugin add ./magpie-marvis-2api-0.2.98            # 下载 Release 里的 zip 解开后指向这个目录
+magpie plugin add ./magpie-marvis-2api-0.5.0             # 下载 Release 里的 zip 解开后指向这个目录
 ```
 
 装完登录。命令行：
@@ -165,9 +182,9 @@ magpie plugin login marvis
 不依赖任何外部服务、不需要 Python、不需要 curl、也不需要客户端的 DLL。
 
 ```
-第一次请求   向上游申请 qimei36（约 600ms）→ 落盘缓存
-之后每次     本地签 uskey（0.7ms）
-magpie 重启  读回缓存（3ms）
+每次请求     uskey 按本次 bus_info 本地现签（< 1ms）
+qimei36      面板填了（账号单独 / 全局默认）→ 直接用这一枚（不再发 qimei 请求）
+             没填（默认）→ 每次请求现向 qimei 服务申请一枚（约 50–200ms）
 ```
 
 **出票全在插件里自己做（0.4.10 起）**：`generateQimei`（申请 qimei36，纯 JS）+ `mintUskey`（现签 504 票，纯 JS）。
@@ -182,10 +199,15 @@ GET  http://127.0.0.1:3439/health →  {"ok":true,"backend":"node"}
 
 参考实现（Python）在 `examples/uskey-service/`，只是给你对照用的，**不必部署**。
 
-## 设备指纹（qimei36）—— 面板里填一枚，或留空每请求新申请
+## 设备指纹（qimei36）—— 面板里填（全局 / 按账号），或留空每请求新申请
 
 **在哪填**：magpie 面板侧栏 → **「Marvis」**（本插件自带的页面：账号与余量、登录入口、QIMEI36）→ 大输入框里粘贴
-36 位 QIMEI36 → 「保存」。保存后不用重启，下一个请求就生效。
+36 位 QIMEI36 → 「保存」（= 全局默认）。想给某个账号单独设一枚：点那个账号卡片上的「设置 QIMEI36」。
+保存后不用重启，下一个请求就生效。
+
+> magpie 装在 **Linux / 服务器**上时：页面里「从本机 Marvis 客户端读取」「从本机 Marvis 客户端导入登录态」两个按钮只在 Windows 上显示；
+> 服务器用户：QIMEI36 在自己 Windows 电脑上跑下面的脚本取、粘到页面输入框；登录用供应商页「添加账号」里的
+> 「QQ / 微信 登录（粘贴回调地址）」。
 
 **规则**（`fingerprint.fixedQimei36()` / `pairOf()`）：
 
@@ -193,19 +215,25 @@ GET  http://127.0.0.1:3439/health →  {"ok":true,"backend":"node"}
 |---|---|
 | 输入框里填了 | 每个请求都用这一枚（uskey 仍按每次请求的 bus_info 现签）|
 | 输入框留空（没填）| 每个请求现申请一枚新的（备用方案，0.4.4 起）|
-| 插件选项「每请求新 QIMEI36（备用）」打开 | **强制**每请求新申请（忽略输入框和环境变量）|
-| 环境变量 `MARVIS_QIMEI36` 设了 | 优先于输入框（高级用法）|
+| 账号卡片里「设置 QIMEI36」填了 | 该账号单独用这一枚（优先于全局）|
+| 插件选项「每请求新 QIMEI36（备用）」打开 | **强制**每请求新申请（忽略所有固定值）|
 
 **这枚 QIMEI36 从哪来**（要填的是官方客户端那枚）：
 
 实测（2026-12-23）：**官方客户端带出来的 qimei36 可以长期复用**（换账号、换出口连打 10+ 次全 200）；
 我们自己新申请、复用的 qimei 只能发 1~3 次就会被上游 4100404（见下面「备用方案」）。
 
-1. 在一台装了官方 Marvis 客户端并登录过的 Windows 电脑上，跑仓库里的脚本：
+1. 在一台装了官方 Marvis 客户端并登录过的 **Windows 电脑**上，跑脚本 `get-official-qimei.ps1`。
+   magpie 装在服务器 / Linux 上的人，在**自己的 Windows 电脑**上执行（脚本不依赖 magpie，也不依赖仓库）：
+
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\get-official-qimei.ps1
+   # 从 GitHub 下载脚本（raw；国内可换 https://cdn.jsdelivr.net/gh/try2223/magpie-marvis-2api@main/scripts/get-official-qimei.ps1）
+   irm https://raw.githubusercontent.com/try2223/magpie-marvis-2api/main/scripts/get-official-qimei.ps1 -OutFile "$env:TEMP\get-official-qimei.ps1"
+   powershell -ExecutionPolicy Bypass -File "$env:TEMP\get-official-qimei.ps1"
    ```
-   会打印 36 位 hex，例如 `0123456789abcdef0123456789abcdef0123`。
+   也可以从 GitHub **Release 页面**下载附件 `get-official-qimei.ps1`，或解压 Release 的 zip 用里面的 `scripts\get-official-qimei.ps1`。
+   脚本会自动找客户端位置（`%APPDATA%\Tencent\Marvis`、卸载注册表里的安装目录、各盘常见安装目录，装 D 盘也能找到），
+   打印 36 位 hex，例如 `0123456789abcdef0123456789abcdef0123`。
 2. 手动也行：打开 `%APPDATA%\Tencent\Marvis\db\`，在 `bc_0WIN06Y06DKV1IUQ_0e.db` 或它的 `-wal`
    里搜 `"q36":"…"`（或 `%APPDATA%\Tencent\Marvis\electron_data\Network\Cookies` 里搜 `qimei36=`）。
    文件被客户端占用时要用「共享读」打开（脚本已经这么做了）。
@@ -287,7 +315,8 @@ magpie accounts                   # ● 在岗  ○ 待命（前面的用完自�
 
 **手动换设备（0.4.8 起）**：被 `4100404` **不再自动换设备**，只记上面的本地冷却。
 用量卡片上的「更换 QIMEI36」按钮已撤（0.4.8）；要换设备：去面板的 **「Marvis」** 页面
-换一枚（或清空 → 每请求新申请）。换完要等冷却到期（第一次 10 分钟；冷却记录按账号，不清掉）。
+（全局输入框，或账号卡片 →「设置 QIMEI36」单独换该账号的），或清空 → 每请求新申请。
+换完要等冷却到期（第一次 10 分钟；冷却记录按账号，不清掉）。
 
 ## 并发（concurrency）
 

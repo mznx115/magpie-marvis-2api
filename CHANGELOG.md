@@ -1,5 +1,156 @@
 # 更新记录
 
+## 0.5.0 — 2026-12-24
+
+> **本次发布 = 自 v0.4.17 起的全部变更（0.4.18 → 0.4.26 一次发出）**。
+> 对应 issue：**#27**（按账号单独设 QIMEI36）、**#28**（微信令牌有效期提示）。
+
+### 新功能：「Marvis」页面支持 QIMEI36 按账号单独设置（issue #27）
+
+- 存储 `marvis-qimei36.json` 增 `byOpenid: { <openid>: <qimei> }`；旧文件照读
+- `fixedQimei36(openid)` 优先级：**账号单独 > 面板全局 > 空（每请求新申请）**；`pairOf()` 从 bus_info 的 `originOpenID` 取账号
+- `POST /api/qimei` 带 `openid` = 设该账号单独一枚（空串 = 清除跟随全局）；`GET /api/accounts` 每账号带 `openid` / `qimei36`（生效值）/ `qimei36Own`
+- 页面：顶部保留**全局 QIMEI36** 输入框（标注「全局默认」）；每个账号卡片加「QIMEI36：… [设置 QIMEI36]」→
+  **二级弹窗**填该账号自己的（含「从本机 Marvis 客户端读取」、清空跟随全局）；「当前生效」栏**逐账号列出**
+- 去掉 `MARVIS_QIMEI36` 环境变量（0.4.22）：全局 / 按账号 / 留空随机三选一就够了；`GET /api/qimei` 不再返回 `env`
+
+### 新功能：页面按平台显示（Linux 服务器 vs Windows）
+
+- `GET /api/qimei` 增 `platform`；非 Windows 隐藏「从本机 Marvis 客户端读取」「从本机 Marvis 客户端导入登录态」按钮，
+  提示改为「在自己的 Windows 电脑跑下方脚本取 QIMEI36」「登录用供应商页 QQ / 微信 登录（粘贴回调地址）」
+- Windows 保持原样；页面文案整体自检一轮（「总可用」口径与卡片一致 = total − 本地 tokens、上面/下面、说明措辞等）
+
+### 新功能：额度 / 请求次数本地实时统计
+
+- `stats.tokens` = 今日**未命中缓存**的计费量 **round((in + out) / 2)**（`cache_read` 命中不计，只计 2xx；实测与钱包 used 增量吻合）
+- `usage.jsonl` 改**增量读**（只读新追加字节），同时统计 calls / ok / risk / other
+- 钱包 `/v3/marvis_get_wallet` 改为 **60 秒** 打一次只做校正（`usage.at` 为校正时间）
+- 页面自动刷新 **1 秒**，且仅当页面在 magpie 里处于可见状态（`magpie.onVisibility` + `document.visibilityState`）才轮询，
+  切到其他页面/标签即停；去掉「刷新」按钮（不再闪）；「更新于」只精确到分钟
+
+### 新功能 / 改进：从本机官方 Marvis 客户端读取（Windows）
+
+- **路径自动发现**（0.4.18）：`%APPDATA%` / `%LOCALAPPDATA%\Tencent\Marvis` → 卸载注册表项 Marvis 安装目录 →
+  各盘常见目录 → `MARVIS_CLIENT_DIR`；扫描限定文件类型/跳过 `models` `sandbox` `win32-native` 等大目录
+- **内存扫描提速**（0.4.19）：C# 扫描改为 ASCII 字节预筛（命中才 UTF8 解码）→ 导入登录态从 ~60s 降到 ~8s，CPU 不再打满
+- 取 QIMEI36 脚本 `scripts/get-official-qimei.ps1`：
+  · 同样自动发现安装/数据目录；修复引号语法 bug
+  · **Release 单独附件**（`get-official-qimei.ps1`）+ zip 里也有 `scripts/`（0.4.20）
+  · 页面 / README 改成可直接复制的下载命令（raw.githubusercontent / jsdelivr），magpie 装在服务器上的人在自己 Windows 上跑
+- 页面「从本机读取」候选点击即填入并**保存**；账号弹窗也可用
+
+### 修复
+
+- 微信登录令牌 2 小时是**上游本身**（`expires_in=7200`，QQ 30 天），到期前 5 分钟自动续期；
+  页面不再黄色吓人提示「即将到期」，改为中性「微信令牌剩 X 小时 Y 分 · 到期前自动续期」，过期才标红（issue #28）
+- （0.4.24 前的口径错误一并修正到 `(in+out)/2`）
+
+### 文档
+
+- README：新增「面板里的『Marvis』页面」一节；设备指纹流程按 0.4.10→0.5.0 重写（固定/按账号/每请求新申请）；
+  快速开始版本号改 0.5.0
+- `docs/uskey-service.md` **重写**：出票已内置（纯 JS，无需部署桥）；3439 `/uskey` 兼容端点；`examples/uskey-service/` 仅参考
+- `docs/install.md` / `DEPLOY-WITH-AI.md`：版本 0.5.0；页面（启停/额度/按账号 QIMEI/导入登录态）说明；微信令牌说明；故障对照更新
+
+### 测试
+
+- 208 pass / 0 fail（新增 `tests/qimei-per-account.test.mjs`），`scripts/check.mjs` 42 通过
+
+## 0.4.25 — 2026-12-24
+
+### 页面按平台显示 + 文案自检修正
+
+- `GET /api/qimei` 增 `platform: process.platform`；页面据此处理 Windows-only 功能：
+  · 非 Windows（magpie 装在 Linux/服务器）：隐藏「从本机 Marvis 客户端读取」「从本机 Marvis 客户端导入登录态」按钮
+    （含账号 QIMEI 弹窗里的「从本机读取」）；提示改为「请在自己 Windows 电脑上用下方脚本取」「登录用供应商页的
+    QQ / 微信 登录（粘贴回调地址）」，登录步骤 2 的文案也随之切换
+  · Windows：保持原样
+- 文案自检修正：
+  · 「全局默认…」里「下面账号卡片」→「上面账号卡片」（账号卡片在 QIMEI 卡片上方）
+  · 汇总「总可用」改用与卡片一致的本地 tokens 口径（`total − stats.tokens`），不再用钱包 avail（两处数字会不一致）
+  · 说明 bullets 补：全局是默认值、单账号设置优先；「新申请的 qimei 复用 1~3 次」措辞改准；插件开关位置写全
+- README / docs/install.md 补「服务器用户」路径说明
+- 测试 208 pass / check 42
+
+## 0.4.24 — 2026-12-24
+
+### 额度 / 请求次数改本地实时统计（不再轮询钱包上游）
+
+- `stats` 增 `tokens`：今日未命中缓存的 token 计费量 = **round((in + out) / 2)**，`cache_read` 命中不计，只计 2xx
+  —— 实测钱包 used 增量：41+16 → 29；48+300 → 174，与公式一致（之前按 in+out 算会多一倍）
+  增量读 `usage.jsonl`，同时统计 calls/ok/risk/other
+- 钱包 `/v3/marvis_get_wallet` 改为 **60 秒** 打一次（之前 9 秒），只用来校正 total/可用
+- 页面：
+  · 进度条 /「已用 · 可用」用本地实时 tokens（`total` 来自钱包）；去掉「本地实时 / 钱包校正」小字行
+  · 去掉「刷新」按钮（自动刷新已覆盖，按钮每秒禁用/启用会闪）；更新于只精确到分钟（HH:MM）
+  · 自动刷新 **1 秒**，仅当页面在 magpie 里可见（`magpie.onVisibility` + `document.visibilityState`）才轮询；
+    切到别的页面/标签即停止
+- 测试 208 pass / check 42
+
+## 0.4.23 — 2026-12-24
+
+### 页面：全局 QIMEI 文案写清 + 自动刷新
+
+- 标题改「全局 QIMEI36（设备指纹）」；提示改为「**全局默认**：填了 → 没有单独设置的账号每个请求都用这一枚；留空 → 每请求新申请；
+  单账号单独一枚 → 点账号卡片里的『设置 QIMEI36』」；placeholder 也标「（全局默认）」
+- 自动刷新：页面可见时每 **10 秒**拉一次 `/api/accounts`（额度 / 今日成功·风控次数 / 冷却）；切回标签页也会立即刷；
+  标题旁显示「更新于 HH:MM:SS」
+- 服务端为轮询减负：钱包结果缓存 9 秒（`walletCache`）；`usage.jsonl` 今日统计改**增量读**（只读新追加字节）
+- 测试 208 pass / check 42
+
+## 0.4.22 — 2026-12-24
+
+### 去掉 `MARVIS_QIMEI36` 环境变量（用不到了：全局 / 按账号 / 随机三选一）
+
+- `fixedQimei36(openid)` 只认：账号单独设置（byOpenid）> 面板保存的全局 > 空（每请求新申请）
+- `GET /api/qimei` 返回只剩 `{ saved, effective }`（去掉 `env`）
+- 页面「说明」里的环境变量那条删掉；README / docs/install.md 同步（规则表改为：账号单独 / 全局 / 留空随机 / qimei_fresh 开关）
+- 测试：fixed-qimei 改用临时配置文件；per-account 测试去掉 env 用例（208 pass）
+
+## 0.4.21 — 2026-12-24
+
+### QIMEI36 支持按账号单独设置（issue #27）
+
+- 存储 `marvis-qimei36.json` 增 `byOpenid: { <openid>: <qimei> }`；旧文件（只有全局 qimei36）照读
+- `fixedQimei36(openid)` 顺序：**账号级** > 环境变量 `MARVIS_QIMEI36` > 全局默认 > 空（每请求新申请）；
+  `pairOf()` 从 bus_info 的 `originOpenID` 取 openid
+- 服务：`POST /api/qimei` 带 `openid` = 设该账号单独的 qimei（空串 = 清除、跟随全局）；
+  `GET /api/accounts` 每账号带 `openid`、`qimei36`（生效值）、`qimei36Own`（是否单独设置）
+- 页面：
+  · 顶部保留**全局 QIMEI36** 输入框（不变）
+  · 每个账号卡片加「QIMEI36：… [设置 QIMEI36]」——点开**二级弹窗**填该账号自己的（含「从本机 Marvis 客户端读取」、清空跟随全局）
+  · 「当前生效」栏改成**逐账号列出**：每行显示该账号用的 qimei（单独设置 / 跟随全局 / 每请求新申请）
+- 测试：新增 tests/qimei-per-account.test.mjs（4 条）；208 pass
+
+## 0.4.20 — 2026-12-24
+
+### 取 QIMEI36 的脚本：给「magpie 装在服务器上」的人也能拿到
+
+- Release 工作流把 `scripts/get-official-qimei.ps1` 作为**单独附件**上传（`get-official-qimei.ps1`），也在 Release 的 zip 里
+- 页面「怎么拿到这枚 QIMEI36？」与 README 改成可直接复制的下载+运行命令（raw.githubusercontent / jsdelivr 镜像），
+  并注明脚本不依赖 magpie —— magpie 在服务器上的人在自己的 Windows 电脑上跑就行
+- 脚本本身自动发现客户端位置（AppData / 注册表安装目录 / 各盘常见目录）
+
+## 0.4.19 — 2026-12-24
+
+### 导入登录态：内存扫描大幅提速（页面不再看起来卡死/圆圈不转）
+
+- 原 Scan() 对**每个可读内存区**都 `Encoding.UTF8.GetString` 整个区段再 IndexOf → 扫 6 个 Marvis 进程要 ~1 分钟、
+  单核机 CPU 打满（浏览器动画/圈圈都卡住）
+- 改为先在原始字节里找 ASCII needle（`accesstoken=` / `accessToken`），命中才解码 → 非命中区段零分配零解码，几个数量级提速
+
+## 0.4.18 — 2026-12-24
+
+### 本机读取：路径自动发现（不再写死 C 盘默认安装位置）
+
+- `qimei-service.scanOfficialQimei()` 扫描根目录改为自动发现：
+  `%APPDATA%\Tencent\Marvis` / `%LOCALAPPDATA%\Tencent\Marvis` → 卸载注册表项里的 Marvis 安装目录
+  （HKLM/HKCU Uninstall，取 InstallLocation/DisplayIcon/UninstallString 的 exe 上级目录，只保留路径含 Marvis 的）
+  → 各固定盘常见目录（`X:\Program Files\Tencent\Marvis`、`Program Files (x86)`、`X:\Tencent\Marvis` 等）
+  → `MARVIS_CLIENT_DIR`（手工指定）
+- `scripts/get-official-qimei.ps1` 同样自动发现；返回里 `roots` 会列出实际扫了哪些目录（排查用）
+- 从本机导入登录态（读进程内存）本来就是按**进程名**（tasklist）+ 注册表 svid，不看安装路径，装 D 盘也能用
+
 ## 0.4.17 — 2026-12-24
 
 ### 页面细节：导入状态自动收尾、候选 QIMEI 点击即保存、Windows-only 备注

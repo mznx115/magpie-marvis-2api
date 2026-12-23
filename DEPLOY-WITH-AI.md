@@ -7,7 +7,7 @@
 
 ## 你要做的事
 
-把 `magpie-marvis-2api-0.3.16.zip` 装进用户已有的 magpie，然后引导用户登录。
+把 `magpie-marvis-2api-0.5.0.zip` 装进用户已有的 magpie，然后引导用户登录。
 
 **前提**：magpie 已经装好并在运行。如果 `magpie --version` 报错，先停下来告诉用户「需要先装 magpie」，不要自己去装。
 
@@ -29,8 +29,8 @@ magpie --version
 ### 第二步：解压并安装
 
 ```bash
-unzip magpie-marvis-2api-0.3.16.zip -d ~/magpie-marvis-2api-0.3.16
-magpie plugin add ~/magpie-marvis-2api-0.3.16
+unzip magpie-marvis-2api-0.5.0.zip -d ~/magpie-marvis-2api-0.5.0
+magpie plugin add ~/magpie-marvis-2api-0.5.0
 ```
 
 判断成功：命令退出码为 0，没有 `exports no opencode plugin function` 这类报错。
@@ -47,8 +47,10 @@ magpie plugin login marvis
 
 这一步**必须由用户本人操作**，你不能代替：
 
-- 如果用户在**有图形界面的电脑**上：会弹出浏览器窗口，让用户扫码
-- 如果用户是**服务器 / NAS / 容器**：命令会给一个链接，让用户在自己的浏览器打开
+- 如果用户在**有图形界面的电脑**上：会弹出浏览器窗口，让用户扫码；Windows 上还有「从本机 Marvis 客户端导入」
+  （客户端 1.60.38+ 需以管理员身份运行 magpie）
+- 如果用户是**服务器 / NAS / 容器**：命令会给一个链接，让用户在自己的浏览器打开，登录完把回调地址粘回来
+  （面板「Marvis」页面上也有说明和入口）
 
 服务器场景要告诉用户的原话：
 
@@ -113,7 +115,9 @@ curl -s http://127.0.0.1:3425/v1/chat/completions \
 - 不要设 `MARVIS_USKEY_URL` 环境变量
 - 不要去拷 `qimei.dll` 之类的文件
 
-第一次对话会慢一点（约 600ms，在向上游申请设备指纹），之后就快了。这是正常的，不是卡住。
+QIMEI36（设备指纹）默认**每个请求现申请一枚**（约 50–200ms，正常）。想更快更稳：装好后打开面板左侧
+**「Marvis」** 页面，在「全局 QIMEI36」输入框填一枚官方客户端的 QIMEI36（或点账号卡片「设置 QIMEI36」按账号单独设），
+保存后下一个请求就生效；具体获取方法见页面上的「怎么拿到这枚 QIMEI36？」。
 
 ---
 
@@ -149,7 +153,7 @@ journalctl -u magpie -n 50 --no-pager | grep -i "marvis\|qimei"
 
 这是上游风控或出票问题。依次确认：
 
-1. 版本是不是 0.2.85 以上（`grep version ~/magpie-marvis-2api-0.3.16/package.json`）
+1. 版本是不是 0.5.0（`grep version ~/magpie-marvis-2api-0.5.0/package.json`）
 2. 同一台机器有没有跑两份 magpie（会互相踩设备指纹）
 3. 等待 5 分钟后重试一次（偶发风控会自己恢复）
 

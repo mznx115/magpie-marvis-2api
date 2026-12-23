@@ -10,12 +10,13 @@
 //
 // 路由：
 //   GET  /              页面
-//   GET  /api/qimei     { saved, env, effective }
+//   GET  /api/qimei     { saved, effective }
 //   POST /api/qimei     {"qimei36":"<36 hex | 空串>"} → 保存 / 清空
 
 import http from "node:http"
-import { readFileSync, readdirSync, statSync } from "node:fs"
-import { fixedQimei36, readSavedQimei36, writeSavedQimei36, configDir, freshDevicePair } from "../marvis/fingerprint.mjs"
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs"
+import { execFileSync } from "node:child_process"
+import { fixedQimei36, readSavedQimei36, writeSavedQimei36, readAccountQimei36, writeAccountQimei36, configDir, freshDevicePair } from "../marvis/fingerprint.mjs"
 import { BASE } from "../context.mjs"
 import { businessHeaders } from "../marvis/protocol.mjs"
 import { nextResetAt } from "../hooks/usage.mjs"
@@ -56,20 +57,88 @@ async function walletOf(acct) {
  * "q36":"…"、"A153":"…"，以及 Cookies 里的 qimei36=…。
  * 只读、不写；找不到时返回空数组 + 说明。
  */
+/** 从 Windows 卸载注册表项里找 Marvis 的安装目录（不装 C 盘也能找到） */
+function registryMarvisDirs() {
+  if (process.platform !== "win32") return []
+  const keys = [
+    "HKLM\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+    "HKLM\\SOFTWARE\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+    "HKCU\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Uninstall",
+  ]
+  const dirs = new Set()
+  for (const key of keys) {
+    let out = ""
+    try {
+      out = execFileSync("reg", ["query", key, "/s", "/f", "Marvis"], {
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: 5000,
+        maxBuffer: 16 * 1024 * 1024,
+      })
+    } catch { continue }
+    for (const m of out.matchAll(/([A-Za-z]:\\[^"\r\n]+?\.exe)/g)) {
+      const exe = m[1]
+      const dir = exe.slice(0, exe.lastIndexOf("\\"))
+      // Uninstall.exe 常在 <安装目录>\Application\；把它和上一级都当作候选根
+      let d = dir
+      for (let i = 0; i < 3 && d; i++) {
+        // 只收路径里带 Marvis 的目录，别把 C:\Program Files 之类也拿去递归扫
+        if (d.toLowerCase().includes("marvis")) dirs.add(d)
+        const up = d.slice(0, Math.max(0, d.lastIndexOf("\\")))
+        if (!up || up.length <= 3) break
+        d = up
+      }
+    }
+  }
+  return [...dirs]
+}
+
+/** 常见驱动器的默认安装目录（D:\Program Files\Tencent\Marvis 之类） */
+function defaultDriveMarvisDirs() {
+  if (process.platform !== "win32") return []
+  const out = []
+  for (const letter of "CDEFGHIJKLMNOPQRSTUVWXYZ") {
+    for (const rel of ["Program Files\\Tencent\\Marvis", "Program Files (x86)\\Tencent\\Marvis", "Tencent\\Marvis", "Apps\\Tencent\\Marvis"]) {
+      const p = letter + ":\\" + rel
+      try { if (existsSync(p)) out.push(p) } catch { /* */ }
+    }
+  }
+  return out
+}
+
 function scanOfficialQimei() {
+  // 数据目录（%APPDATA%\Tencent\Marvis）通常不随安装盘变化；但自定义安装/自定义数据目录也要能扫到：
+  // 依次加 APPDATA / LOCALAPPDATA / 注册表安装目录 / 各盘常见安装目录 / MARVIS_CLIENT_DIR
+  const cand = []
+  if (process.env.APPDATA) cand.push(join(process.env.APPDATA, "Tencent", "Marvis"))
+  if (process.env.LOCALAPPDATA) cand.push(join(process.env.LOCALAPPDATA, "Tencent", "Marvis"))
+  if (process.env.MARVIS_CLIENT_DIR) cand.push(process.env.MARVIS_CLIENT_DIR)
+  cand.push(...registryMarvisDirs(), ...defaultDriveMarvisDirs())
   const roots = []
-  const appdata = process.env.APPDATA
-  if (appdata) roots.push(join(appdata, "Tencent", "Marvis"))
-  if (process.env.MARVIS_CLIENT_DIR) roots.push(process.env.MARVIS_CLIENT_DIR)
+  const seen = new Set()
+  for (const r of cand) {
+    const k = String(r).toLowerCase()
+    if (!r || seen.has(k)) continue
+    seen.add(k)
+    try { if (existsSync(r)) roots.push(r) } catch { /* */ }
+  }
   const found = new Map() // qimei -> file
   let scanned = 0
+  // 只读可能带 qimei 的文件（db / wal / ldb / log / json / Cookies），跳过安装目录里的大树；
+  // 否则扫 Program Files 下几百 MB 会把 bun 事件循环卡住（页面服务跟着失联）
+  const SKIP_DIRS = new Set(["models", "sandbox", "node_modules", "win32-native", "agent-bridge", "tool", "offlinepack", "gpucache", "code cache", "cache", "caches"])
+  const WANT_FILE = /\.db|\.ldb|\.log$|\.txt$|\.jsonl$|\.sqlite|^cookies$/i
   const walk = (dir, depth) => {
-    if (depth > 5) return
+    if (depth > 5 || scanned > 5000) return
     let ents = []
     try { ents = readdirSync(dir, { withFileTypes: true }) } catch { return }
     for (const e of ents) {
       const p = join(dir, e.name)
-      if (e.isDirectory()) { walk(p, depth + 1); continue }
+      if (e.isDirectory()) {
+        if (!SKIP_DIRS.has(e.name.toLowerCase())) walk(p, depth + 1)
+        continue
+      }
+      if (!WANT_FILE.test(e.name)) continue
       try {
         const st = statSync(p)
         if (st.size > 40 * 1024 * 1024) continue
@@ -145,27 +214,55 @@ async function panelApi(path, body) {
 }
 
 /** 今日 marvis 请求统计：{calls, ok, risk, other}（读 <config>/usage.jsonl） */
-function statsToday(name) {
-  const out = { calls: 0, ok: 0, risk: 0, other: 0 }
+// 今日统计：增量读 usage.jsonl（只读新追加的字节）——页面 5 秒轮询也不会每次重读整份文件
+let usageState = { file: "", offset: 0, day: "", partial: "", byName: new Map() }
+
+function usageTodayMap() {
+  const d0 = new Date()
+  const today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`
+  const file = join(configDir(), "usage.jsonl")
+  if (usageState.day !== today || usageState.file !== file) {
+    usageState = { file, offset: 0, day: today, partial: "", byName: new Map() }
+  }
   try {
-    const d0 = new Date()
-    const today = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-${String(d0.getDate()).padStart(2, "0")}`
-    const file = join(configDir(), "usage.jsonl")
-    const lines = readFileSync(file, "utf8").split("\n")
-    for (const line of lines) {
-      if (!line || line.indexOf("marvis") < 0) continue
-      let r
-      try { r = JSON.parse(line) } catch { continue }
-      if (r.provider !== "marvis") continue
-      if (r.providerAccount !== name) continue
-      if (!String(r.t || "").startsWith(today)) continue  // 注意：t 是本地时区 ISO，跨小时边界差异可忽略
-      out.calls += 1
-      if (r.status === 200 || r.status === 201) out.ok += 1
-      else if (r.status === 429 && /4100404|风控/.test(String(r.err || ""))) out.risk += 1
-      else out.other += 1
+    const st = statSync(file)
+    if (st.size < usageState.offset) { usageState.offset = 0; usageState.partial = ""; usageState.byName = new Map() }
+    if (st.size > usageState.offset) {
+      const len = st.size - usageState.offset
+      const fd = openSync(file, "r")
+      let buf
+      try {
+        buf = Buffer.alloc(len)
+        readSync(fd, buf, 0, len, usageState.offset)
+      } finally { closeSync(fd) }
+      usageState.offset = st.size
+      const lines = (usageState.partial + buf.toString("utf8")).split("\n")
+      usageState.partial = lines.pop() || ""
+      for (const line of lines) {
+        if (!line || line.indexOf("marvis") < 0) continue
+        let r
+        try { r = JSON.parse(line) } catch { continue }
+        if (r.provider !== "marvis") continue
+        if (!String(r.t || "").startsWith(today)) continue
+        const nm = String(r.providerAccount ?? "")
+        let o = usageState.byName.get(nm)
+        if (!o) { o = { calls: 0, ok: 0, risk: 0, other: 0, tokens: 0 }; usageState.byName.set(nm, o) }
+        o.calls += 1
+        if (r.status === 200 || r.status === 201) o.ok += 1
+        else if (r.status === 429 && /4100404|风控/.test(String(r.err || ""))) o.risk += 1
+        else o.other += 1
+        // Marvis 计费口径：只算未命中缓存的 token（cache_read 命中的不计），且**按一半计**
+        // —— 实测钱包 used 增量 = round((in + out) / 2)：41+16 → 29；48+300 → 174 ✅
+        if (r.status === 200 || r.status === 201) o.tokens += Math.round((Number(r.in || 0) + Number(r.out || 0)) / 2)
+      }
     }
   } catch { /* 没有 usage.jsonl 就算了 */ }
-  return out
+  return usageState.byName
+}
+
+function statsToday(name) {
+  const o = usageTodayMap().get(String(name))
+  return o ? { ...o } : { calls: 0, ok: 0, risk: 0, other: 0, tokens: 0 }
 }
 
 /** 本地 4100404 冷却剩余毫秒（按 openid） */
@@ -176,6 +273,18 @@ function readCooldowns() {
   } catch {
     return {}
   }
+}
+
+// 钱包缓存：页面实时刷新的数据来自本地 usage.jsonl；上游钱包只每 60 秒打一次做校正
+const walletCache = new Map() // openid -> { at, value }
+const WALLET_TTL_MS = 60_000
+async function walletOfCached(acct) {
+  const key = acct.openid || acct.accessToken
+  const c = walletCache.get(key)
+  if (c && Date.now() - c.at < WALLET_TTL_MS) return { ...c.value, at: c.at }
+  const value = await walletOf(acct)
+  walletCache.set(key, { at: Date.now(), value })
+  return { ...value, at: Date.now() }
 }
 
 /** 账号列表 + 额度（magpie 的 plugin-auth.json / logins.json + 上游钱包） */
@@ -206,12 +315,15 @@ async function accountsPayload() {
     out.push({
       key,
       name,
+      openid,
+      qimei36: fixedQimei36(openid),
+      qimei36Own: readAccountQimei36(openid),
       nickname: String(meta.nickname ?? ""),
       loginType: String(meta.loginType ?? ""),
       expiresAt: expires ? new Date(expires).toISOString() : "",
       expiresInMs: expires ? expires - Date.now() : null,
       enabled: onByUser.get(name) === true,
-      usage: await walletOf(acct),
+      usage: await walletOfCached(acct),
       stats: statsToday(name),
       cooldown: { leftMs: cdLeft, step: cd ? Number(cd.step) || 0 : 0, until: cd ? Number(cd.until) : 0 },
     })
@@ -257,11 +369,6 @@ function readBody(req, limit = 4096) {
   })
 }
 
-function envQimei() {
-  const q = String(process.env.MARVIS_QIMEI36 || "").trim().toLowerCase()
-  return /^[0-9a-f]{36}$/.test(q) ? q : ""
-}
-
 async function handle(req, res) {
   const url = String(req.url || "/")
   const path = url.split("?")[0]
@@ -282,8 +389,8 @@ async function handle(req, res) {
   if (req.method === "GET" && path === "/api/qimei") {
     sendJson(res, 200, {
       saved: readSavedQimei36(),
-      env: envQimei(),
       effective: fixedQimei36(),
+      platform: process.platform,
     })
     return
   }
@@ -297,6 +404,13 @@ async function handle(req, res) {
       return
     }
     try {
+      // 带 openid = 设某个账号单独的 qimei36（空串 = 删掉该账号设置、跟随全局）；不带 = 全局默认
+      if (body && typeof body.openid === "string" && body.openid.trim()) {
+        const openid = body.openid.trim()
+        const q = writeAccountQimei36(openid, body?.qimei36 ?? "")
+        sendJson(res, 200, { ok: true, openid, accountQimei36: q, saved: readSavedQimei36(), effective: fixedQimei36(openid) })
+        return
+      }
       const saved = writeSavedQimei36(body?.qimei36 ?? "")
       sendJson(res, 200, { ok: true, saved, effective: fixedQimei36() })
     } catch (e) {

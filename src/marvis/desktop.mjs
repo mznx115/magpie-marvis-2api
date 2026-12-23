@@ -149,6 +149,23 @@ public class MarvisMemScan
         }
     }
 
+    // Plain byte search: ASCII needle in raw region bytes (no UTF8 decode for non-hits).
+    private static bool HasAscii(byte[] buf, int len, byte[] needle)
+    {
+        int n = needle.Length;
+        if (n == 0 || len < n) return false;
+        int end = len - n;
+        byte first = needle[0];
+        for (int i = 0; i <= end; i++)
+        {
+            if (buf[i] != first) continue;
+            int j = 1;
+            while (j < n && buf[i + j] == needle[j]) j++;
+            if (j == n) return true;
+        }
+        return false;
+    }
+
     // Scan committed readable regions for needle, append every hit region.
     public static string Scan(int pid, string needle)
     {
@@ -156,6 +173,7 @@ public class MarvisMemScan
         if (h == IntPtr.Zero) return string.Empty;
 
         StringBuilder sb = new StringBuilder();
+        byte[] nb = Encoding.ASCII.GetBytes(needle ?? string.Empty);
         long addr = 0;
         MBI mbi = new MBI();
         const long MAX_REGION = 64L * 1024 * 1024;
@@ -169,8 +187,12 @@ public class MarvisMemScan
                 IntPtr read;
                 if (ReadProcessMemory(h, new IntPtr(addr), buf, (int)size, out read))
                 {
-                    string s = Encoding.UTF8.GetString(buf, 0, (int)read);
-                    if (s.IndexOf(needle, StringComparison.Ordinal) >= 0) sb.Append(s);
+                    int got = (int)read;
+                    // byte precheck first: decoding every 64MB region to a UTF-16 string was the slow part
+                    if (HasAscii(buf, got, nb))
+                    {
+                        sb.Append(Encoding.UTF8.GetString(buf, 0, got));
+                    }
                 }
             }
             addr += size;

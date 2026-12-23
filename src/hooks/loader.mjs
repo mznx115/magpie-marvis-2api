@@ -90,7 +90,7 @@ const CONTENT_FILTER_HINT =
 
 /**
  * 设备 qimei 模式开关（`qimei_fresh`，默认关）：
- *   false → 用固定设备（面板页保存的 / 环境变量 MARVIS_QIMEI36），没填则自动走每请求新 qimei
+ *   false → 用固定设备（面板页填的：账号单独 / 全局默认），没填则自动走每请求新 qimei
  *   true  → 忽略固定设备，**强制每个请求现申请一枚新 qimei36**（备用方案）
  */
 function qimeiFreshOption(input) {

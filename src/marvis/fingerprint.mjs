@@ -93,7 +93,7 @@ export async function freshDevicePair(busInfo) {
 /**
  * 一次取回「uskey + 同源 qimei36」。
  *
- * 顺序：固定设备（面板页填了 / 环境变量 MARVIS_QIMEI36 才有）→ 本地现申请一枚新 qimei →
+ * 顺序：固定设备（面板页填了：账号单独 / 全局默认）→ 本地现申请一枚新 qimei →
  * （兜底）显式配了 MARVIS_USKEY_URL 的出票桥。
  * `opts.fresh === true`（插件开关 qimei_fresh）= 强制每请求新 qimei，忽略固定设备。
  *
@@ -105,8 +105,8 @@ export async function freshDevicePair(busInfo) {
 export async function pairOf(busInfo, guid = "", opts = {}) {
   if (!busInfo) return { uskey: "", qimei36: "" }
 
-  // ⓿ 固定设备（面板「Marvis」页填的 / MARVIS_QIMEI36 环境变量）
-  const fixed = opts.fresh === true ? "" : fixedQimei36()
+  // ⓿ 固定设备（面板「Marvis」页填的：账号单独 / 全局默认）
+  const fixed = opts.fresh === true ? "" : fixedQimei36(openidOfBusInfo(busInfo))
   if (fixed) {
     try {
       const uskey = mintUskey(fixed, busInfo)
@@ -124,15 +124,54 @@ export async function pairOf(busInfo, guid = "", opts = {}) {
   return { uskey: "", qimei36: "" }
 }
 
+const QIMEI_RE = /^[0-9a-f]{36}$/
+const normQ = (v) => {
+  const q = String(v ?? "").trim().toLowerCase()
+  return QIMEI_RE.test(q) ? q : ""
+}
+
 /**
- * 固定设备 qimei36：环境变量 `MARVIS_QIMEI36`（36 位 hex）。
- * 设了之后每个请求都用它（uskey 仍每次现签）；没设/格式不对 → 空串（走 fresh 生成）。
+ * 读整个 marvis-qimei36.json：{ qimei36: 全局默认, byOpenid: { <openid>: <qimei> } }。
+ * 旧文件只有 qimei36 也照读。
+ */
+function readQimeiFile() {
+  try {
+    const data = JSON.parse(readFileSync(qimei36FilePath(), "utf8"))
+    const byOpenid = {}
+    if (data && typeof data.byOpenid === "object" && data.byOpenid) {
+      for (const [k, v] of Object.entries(data.byOpenid)) {
+        const q = normQ(v)
+        if (k && q) byOpenid[String(k).toLowerCase()] = q
+      }
+    }
+    return { qimei36: normQ(data?.qimei36), byOpenid }
+  } catch {
+    return { qimei36: "", byOpenid: {} }
+  }
+}
+
+function writeQimeiFile(data) {
+  const file = qimei36FilePath()
+  mkdirSync(dirname(file), { recursive: true })
+  const tmp = `${file}.tmp`
+  const out = { qimei36: data.qimei36 || "", ...(Object.keys(data.byOpenid || {}).length ? { byOpenid: data.byOpenid } : {}), at: new Date().toISOString() }
+  writeFileSync(tmp, JSON.stringify(out, null, 2), { mode: 0o600 })
+  renameSync(tmp, file)
+}
+
+/**
+ * 固定设备 qimei36（按账号优先）：
+ *   byOpenid[openid]（账号级单独设的） > 面板保存的全局 qimei36
+ * 都没有 → 空串（走每请求新申请）。
+ * （0.4.22 起去掉了 MARVIS_QIMEI36 环境变量：全局/按账号/随机三选一就够了）
+ * @param {string} [openid]
  * @returns {string}
  */
-export function fixedQimei36() {
-  const env = String(process.env.MARVIS_QIMEI36 || "").trim().toLowerCase()
-  if (/^[0-9a-f]{36}$/.test(env)) return env
-  return readSavedQimei36()
+export function fixedQimei36(openid = "") {
+  const id = String(openid || "").trim().toLowerCase()
+  const data = readQimeiFile()
+  if (id && data.byOpenid[id]) return data.byOpenid[id]
+  return data.qimei36
 }
 
 /** 面板页「Marvis QIMEI36」保存的那枚：<magpie 配置目录>/marvis-qimei36.json */
@@ -140,26 +179,37 @@ export function qimei36FilePath() {
   return join(configDir(), "marvis-qimei36.json")
 }
 
-/** 读面板保存的固定 qimei36（没有/格式不对 → 空串） */
+/** 读面板保存的固定 qimei36（全局默认；没有/格式不对 → 空串） */
 export function readSavedQimei36() {
-  try {
-    const data = JSON.parse(readFileSync(qimei36FilePath(), "utf8"))
-    const q = String(data?.qimei36 ?? "").trim().toLowerCase()
-    return /^[0-9a-f]{36}$/.test(q) ? q : ""
-  } catch {
-    return ""
-  }
+  return readQimeiFile().qimei36
 }
 
-/** 写（或清空）面板保存的固定 qimei36。传空串 = 清掉（回到每请求新 qimei）。 */
+/** 某个账号单独设的 qimei36（没有 → 空串） */
+export function readAccountQimei36(openid) {
+  const id = String(openid || "").trim().toLowerCase()
+  return id ? readQimeiFile().byOpenid[id] || "" : ""
+}
+
+/** 写（或清空）面板保存的全局 qimei36。传空串 = 清掉（回到每请求新 qimei）。 */
 export function writeSavedQimei36(value) {
   const q = String(value ?? "").trim().toLowerCase()
-  if (q && !/^[0-9a-f]{36}$/.test(q)) throw new Error("QIMEI36 必须是 36 位十六进制（0-9a-f）")
-  const file = qimei36FilePath()
-  mkdirSync(dirname(file), { recursive: true })
-  const tmp = `${file}.tmp`
-  writeFileSync(tmp, JSON.stringify({ qimei36: q, at: new Date().toISOString() }, null, 2), { mode: 0o600 })
-  renameSync(tmp, file)
+  if (q && !QIMEI_RE.test(q)) throw new Error("QIMEI36 必须是 36 位十六进制（0-9a-f）")
+  const data = readQimeiFile()
+  data.qimei36 = q
+  writeQimeiFile(data)
+  return q
+}
+
+/** 写（或清空）某个账号单独的 qimei36。传空串 = 删掉该账号的设置（跟随全局）。 */
+export function writeAccountQimei36(openid, value) {
+  const id = String(openid || "").trim().toLowerCase()
+  if (!id) throw new Error("缺少 openid")
+  const q = String(value ?? "").trim().toLowerCase()
+  if (q && !QIMEI_RE.test(q)) throw new Error("QIMEI36 必须是 36 位十六进制（0-9a-f）")
+  const data = readQimeiFile()
+  if (q) data.byOpenid[id] = q
+  else delete data.byOpenid[id]
+  writeQimeiFile(data)
   return q
 }
 
