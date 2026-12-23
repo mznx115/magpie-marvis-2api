@@ -346,7 +346,19 @@ async function handle(req, res) {
       sendJson(res, 502, { ok: false, error: r.error })
       return
     }
-    sendJson(res, 200, { ok: true, result: r.data })
+    // magpie 的 signin 是异步的：返回 {id,state:"waiting"}，要轮询 GET api/signin/<id> 直到 done/failed
+    let out = r.data
+    const id = out && out.id
+    if (id && out.state === "waiting") {
+      for (let i = 0; i < 20; i++) {
+        await new Promise((ok) => setTimeout(ok, 1000))
+        const st = await panelApi("signin/" + encodeURIComponent(id))
+        if (!st.ok) break
+        out = st.data || out
+        if (out.state && out.state !== "waiting") break
+      }
+    }
+    sendJson(res, 200, { ok: true, result: out })
     return
   }
 

@@ -1,5 +1,12 @@
 # 更新记录
 
+## 0.4.14 — 2026-12-23
+
+### /api/import-desktop 轮询 signin 状态
+
+- `POST /api/import-desktop` 拿到 `plugin-signin` 的 `{id,state:"waiting"}` 后轮询 `GET api/signin/<id>`（1s × 20）
+  直到 done/failed；页面按 state 显示结果并刷新账号列表
+
 ## 0.4.13 — 2026-12-23
 
 ### 「Marvis」页面：一键从本机 Marvis 客户端导入登录态（Windows）
