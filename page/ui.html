@@ -108,6 +108,7 @@
 
   .card ol, .card ul { margin: 0; padding-left: 20px; color: #475569; font-size: 13.5px; }
   .card li { margin: 6px 0; }
+  .steps { margin: 0; padding-left: 20px; color: #475569; font-size: 13.5px; }
   .muted { color: #8a99ad; font-size: 13px; }
   @media (max-width: 560px) {
     main { padding: 22px 14px 60px; }
@@ -136,11 +137,12 @@
   <section>
     <div class="sec-head"><div class="sec-title">登录 / 添加账号</div></div>
     <div class="glass card">
-      <p>账号登录在 magpie 里做：<b>供应商 → marvis → 账号 → 添加账号</b>，支持 QQ / 微信扫码，或「从本机 Marvis 导入」。</p>
-      <p class="row">
-        <button id="toProviders" class="ghost">打开 magpie 的供应商页</button>
-        <span class="hint">或命令行：<code>magpie plugin login marvis</code></span>
-      </p>
+      <p>账号登录在 magpie 里做：</p>
+      <ol class="steps">
+        <li>点左侧导航的 <b>「供应商」</b></li>
+        <li>找到 <b>marvis</b> → <b>账号</b> → <b>添加账号</b>（支持 QQ / 微信扫码，或「从本机 Marvis 导入」）</li>
+      </ol>
+      <p class="hint" style="margin-top:10px">或命令行：<code>magpie plugin login marvis</code></p>
     </div>
   </section>
 
@@ -202,23 +204,6 @@ function fmtShort(n) {
   if (v >= 100000000) return (v / 100000000).toFixed(2) + " 亿"
   if (v >= 10000) return (v / 10000).toFixed(1) + " 万"
   return v.toLocaleString("en-US")
-}
-
-// 页面 URL：sandbox iframe 里 location.origin 是 "null"，只能用 protocol + host 拼
-function panelBase() {
-  try { return (location.protocol && location.protocol.startsWith("http")) ? (location.protocol + "//" + location.host) : "" } catch { return "" }
-}
-$("toProviders").onclick = async () => {
-  const base = panelBase()
-  const url = (base || "") + "/?view=providers"
-  try {
-    if (window.magpie?.open) {
-      const r = await window.magpie.open(url)
-      if (r && r.ok !== false) return
-    }
-  } catch { /* fallthrough */ }
-  try { window.open(url, "_blank", "noopener") } catch { /* sandbox 里可能被拦 */ }
-  try { location.href = url } catch { /* */ }
 }
 
 function say(text, cls) {

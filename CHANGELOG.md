@@ -11,7 +11,9 @@
   **每个账号一张独立卡片**（名称 / 启用标签 / 登录类型 / 令牌到期 / 进度条 / 已用·可用·冻结）
   标题栏下加**汇总**：账号数 · 总额度 · 总可用
   不再显示 openid
-  「打开 magpie 的供应商页」改用 `window.magpie.open()`（原 `location.origin` 在 sandbox 里是 "null"，链接拼坏了）
+  「登录 / 添加账号」不再放按钮（magpie 的 `magpie.open()` 只允许**外链** http(s)，同源 `/?view=providers` 会被拒；
+  sandbox iframe 里 `window.open`/`location.href` 也跳不了）→ 改成清晰的步骤说明（点左侧「供应商」→ marvis → 账号 → 添加账号）
+  顺手修掉 sandbox 里 `location.origin === "null"` 导致链接拼坏的问题
 - 测试 195 pass / check 42
 
 ## 0.4.9 — 2026-12-23
