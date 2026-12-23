@@ -18,17 +18,40 @@
 //      还可能把后面的语法带崩。注释一律英文。
 //   4. 输出走 **base64** —— 内存里什么字节都有，直接 `Write-Output` 会被编码/换行搞坏。
 
-import { execFileSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deviceGuid } from "./login.mjs"
 import { WX_TTL_MS, ttlFor } from "./expiry.mjs"
 
+/**
+ * 异步跑一个子进程（不阻塞事件循环）。
+ * ⚠ 以前这里用 execFileSync：读内存的 PowerShell 可能跑几十秒，会**卡住整个插件宿主**
+ *   （magpie-bun 同一个进程里还挂着 3439 页面服务 → 页面「连不上」）。改成 async。
+ */
+function runFile(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      cmd,
+      args,
+      { encoding: "utf8", windowsHide: true, maxBuffer: 128 * 1024 * 1024, ...opts },
+      (err, stdout, stderr) => {
+        if (err) {
+          err.stderr = stderr
+          reject(err)
+          return
+        }
+        resolve(stdout)
+      },
+    )
+  })
+}
+
 /** 探查本机是否有 Marvis 客户端在跑 */
 export async function desktopAvailable() {
   try {
-    return findPids().length > 0
+    return (await findPids()).length > 0
   } catch {
     return false
   }
@@ -66,15 +89,11 @@ export function parseTasklistPids(out) {
  *   · `sandbox_launcher.exe`（1.60.38 起的 agent-core 启动器）
  * 只扫一个会漏 —— 实测 `Marvis.exe` 有 6 个实例，cookie 只在其中一个里。
  */
-function findPids() {
+async function findPids() {
   const pids = []
   for (const name of ["Marvis.exe", "MarvisAgent.exe", "MarvisHost.exe", "sandbox_launcher.exe"]) {
     try {
-      const out = execFileSync("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 10_000,
-      })
+      const out = await runFile("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], { timeout: 10_000 })
       pids.push(...parseTasklistPids(out))
     } catch {
       /* 没装 / 没跑 */
@@ -190,7 +209,7 @@ export async function importFromDesktop() {
   if (process.platform !== "win32") {
     throw new Error("「从本机导入」只支持 Windows。请改用 QQ / 微信 登录。")
   }
-  const pids = findPids()
+  const pids = await findPids()
   if (!pids.length) {
     throw new Error("没找到运行中的 Marvis 客户端。请先打开 Marvis 并登录，或改用 QQ / 微信 登录。")
   }
@@ -204,10 +223,12 @@ export async function importFromDesktop() {
       writeFileSync(join(dir, "run.ps1"), ps1(pid), "utf8")
       let b64 = ""
       try {
-        b64 = execFileSync(
-          "powershell",
-          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(dir, "run.ps1")],
-          { encoding: "utf8", windowsHide: true, timeout: 180_000, maxBuffer: 128 * 1024 * 1024 },
+        b64 = (
+          await runFile(
+            "powershell",
+            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(dir, "run.ps1")],
+            { timeout: 180_000 },
+          )
         ).trim()
       } catch (err) {
         lastErr = String(err?.stderr ?? "").trim() || String(err?.message ?? err)
