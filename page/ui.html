@@ -5,54 +5,114 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Marvis</title>
 <style>
-  :root { color-scheme: light dark; }
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
   html, body { margin: 0; min-height: 100%; }
   body {
-    font: 14px/1.65 -apple-system, "Segoe UI", system-ui, "Noto Sans SC", sans-serif;
-    background: #0f141b; color: #e8eef7;
+    font: 14px/1.65 -apple-system, "Segoe UI", system-ui, "Noto Sans SC", "PingFang SC", sans-serif;
+    color: #1f2937;
+    background:
+      radial-gradient(1100px 620px at 8% -12%, #dbeafe 0%, rgba(219,234,254,0) 62%),
+      radial-gradient(900px 520px at 108% 6%, #ede9fe 0%, rgba(237,233,254,0) 58%),
+      radial-gradient(900px 620px at 55% 125%, #ccfbf1 0%, rgba(204,251,241,0) 60%),
+      #f6f8fc;
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
   }
-  main { max-width: 760px; margin: 0 auto; padding: 28px 18px 60px; }
-  h1 { font-size: 22px; margin: 0 0 6px; }
-  .lead { font-size: 15px; color: #b7c3d3; margin: 0 0 20px; }
-  .card { background: #161d27; border: 1px solid #2a3646; border-radius: 12px; padding: 18px; margin: 0 0 18px; }
+  main { max-width: 860px; margin: 0 auto; padding: 30px 20px 70px; }
+  h1 { font-size: 26px; margin: 0 0 4px; letter-spacing: .2px; font-weight: 700; }
+  .lead { font-size: 14px; color: #64748b; margin: 0 0 22px; }
+
+  /* 磨砂玻璃卡片 */
+  .glass {
+    background: rgba(255,255,255,.55);
+    -webkit-backdrop-filter: blur(22px) saturate(170%);
+    backdrop-filter: blur(22px) saturate(170%);
+    border: 1px solid rgba(255,255,255,.8);
+    border-radius: 20px;
+    box-shadow: 0 10px 32px rgba(15,23,42,.08), inset 0 1px 0 rgba(255,255,255,.65);
+  }
+
+  section { margin: 0 0 26px; }
+  .sec-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0 4px 10px; }
+  .sec-title { font-size: 15px; font-weight: 650; color: #334155; letter-spacing: .2px; margin: 0; }
+  .sec-sub { font-size: 12.5px; color: #7c8aa0; }
+
+  /* 汇总 */
+  .summary { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 0 4px 12px; padding: 10px 14px; border-radius: 14px;
+    background: rgba(255,255,255,.42); border: 1px solid rgba(255,255,255,.7);
+    -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px); }
+  .summary .item { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: #64748b; }
+  .summary .item b { font-size: 17px; color: #0f172a; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+  /* 账号卡片 */
+  .accts { display: grid; gap: 12px; }
+  .acct { padding: 16px 18px; }
+  .acct-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .acct-name { font-weight: 650; font-size: 15.5px; color: #0f172a; }
+  .acct-meta { margin-left: auto; font-size: 12px; color: #8a99ad; }
+  .tag { display: inline-block; padding: 1px 9px; border-radius: 999px; font-size: 11.5px; line-height: 1.7; font-weight: 600; }
+  .tag.on { background: rgba(16,185,129,.14); color: #047857; }
+  .tag.off { background: rgba(100,116,139,.14); color: #64748b; }
+  .tag.kind { background: rgba(59,130,246,.12); color: #1d4ed8; font-weight: 500; }
+  .bar { height: 9px; border-radius: 99px; background: rgba(15,23,42,.07); overflow: hidden; margin: 10px 0 6px; }
+  .bar > span { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #3b82f6, #8b5cf6); min-width: 2px; }
+  .nums { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: #64748b; font-variant-numeric: tabular-nums; }
+  .nums b { color: #0f172a; font-weight: 650; }
+  .err { color: #dc2626; font-size: 12.5px; }
+
+  /* 按钮 */
+  button, .btn {
+    font: 14px/1 system-ui, -apple-system, "Noto Sans SC", sans-serif; padding: 10px 16px; border-radius: 12px;
+    border: 1px solid rgba(255,255,255,.85); cursor: pointer; font-weight: 600; color: #fff;
+    background: linear-gradient(180deg, #3b82f6, #2563eb);
+    box-shadow: 0 4px 14px rgba(37,99,235,.28);
+    transition: transform .08s ease, box-shadow .15s ease, filter .15s ease;
+  }
+  button:hover { filter: brightness(1.05); }
+  button:active { transform: translateY(1px); }
+  button.ghost, .btn.ghost {
+    background: rgba(255,255,255,.6); color: #334155; font-weight: 500;
+    border: 1px solid rgba(203,213,225,.8); box-shadow: 0 2px 8px rgba(15,23,42,.06);
+  }
+  button.small { padding: 7px 12px; font-size: 12.5px; border-radius: 10px; }
+  button:disabled { opacity: .55; cursor: default; }
+
+  /* 登录 / QIMEI 卡片内 */
+  .card { padding: 18px; }
+  .card h3 { margin: 0 0 8px; font-size: 15px; font-weight: 650; color: #1e293b; }
+  .card p { margin: 0 0 10px; color: #475569; font-size: 13.5px; }
+  .card p:last-child { margin-bottom: 0; }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-  .space { justify-content: space-between; }
-  h2 { font-size: 16px; margin: 0 0 8px; }
-  label { display: block; font-weight: 600; margin: 0 0 8px; font-size: 15px; }
+  .hint { font-size: 12.5px; color: #8a99ad; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  code { background: rgba(15,23,42,.06); padding: 2px 6px; border-radius: 6px; color: #334155; }
+  pre { margin: 6px 0; padding: 10px 12px; background: rgba(15,23,42,.05); border: 1px solid rgba(148,163,184,.35); border-radius: 10px; overflow-x: auto; }
+
   input#q {
-    width: 100%; box-sizing: border-box; font: 16px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    padding: 14px 12px; border-radius: 10px; border: 2px solid #3a4a60; background: #0c1118; color: #e8eef7;
-    letter-spacing: .3px;
+    width: 100%; font: 15px/1.4 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    padding: 13px 14px; border-radius: 13px; border: 1.5px solid rgba(148,163,184,.55);
+    background: rgba(255,255,255,.75); color: #0f172a; letter-spacing: .3px;
+    transition: border-color .15s, box-shadow .15s;
   }
-  input#q:focus { outline: none; border-color: #4b9bff; box-shadow: 0 0 0 3px rgba(75,155,255,.25); }
-  input#q::placeholder { color: #7c8a9c; font-size: 13px; font-family: -apple-system, system-ui, "Noto Sans SC", sans-serif; }
-  button, a.btn {
-    font: 15px/1 system-ui, sans-serif; padding: 11px 18px; border-radius: 9px; border: 0; cursor: pointer;
-    background: #2f7df6; color: #fff; font-weight: 600; text-decoration: none; display: inline-block;
+  input#q::placeholder { color: #94a3b8; font-size: 13px; font-family: -apple-system, system-ui, "Noto Sans SC", sans-serif; letter-spacing: 0; }
+  input#q:focus { outline: none; border-color: #60a5fa; box-shadow: 0 0 0 4px rgba(96,165,250,.22); background: #fff; }
+  #state { font-size: 13px; color: #64748b; }
+  #state.ok { color: #047857; }
+  #state.err { color: #dc2626; }
+  .now { margin-top: 12px; padding: 10px 13px; border-radius: 12px; font-size: 12.5px; color: #64748b;
+    background: rgba(255,255,255,.5); border: 1px solid rgba(255,255,255,.8); word-break: break-all; }
+  .now b { color: #0f172a; }
+  .now .fixed { background: rgba(16,185,129,.14); color: #047857; }
+  .now .fresh { background: rgba(245,158,11,.16); color: #b45309; }
+
+  .card ol, .card ul { margin: 0; padding-left: 20px; color: #475569; font-size: 13.5px; }
+  .card li { margin: 6px 0; }
+  .muted { color: #8a99ad; font-size: 13px; }
+  @media (max-width: 560px) {
+    main { padding: 22px 14px 60px; }
+    .acct-meta { margin-left: 0; width: 100%; }
   }
-  button.ghost, a.btn.ghost { background: transparent; border: 1px solid #3a4a60; color: #b7c3d3; font-weight: 400; }
-  button.small { padding: 7px 12px; font-size: 13px; }
-  button:disabled { opacity: .5; cursor: default; }
-  #state { font-size: 13px; color: #9fb2c8; }
-  #state.ok { color: #5fd38d; }
-  #state.err { color: #ff7b72; }
-  .now { margin-top: 12px; padding: 10px 12px; background: #0c1118; border: 1px solid #2a3646; border-radius: 8px; font-size: 13px; color: #b7c3d3; word-break: break-all; }
-  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; }
-  .tag.fixed { background: #15401f; color: #7ee787; }
-  .tag.fresh { background: #402f15; color: #f0b357; }
-  .muted { color: #8fa1b6; font-size: 12px; }
-  .acct { padding: 12px 0; border-top: 1px solid #243041; }
-  .acct:first-child { border-top: 0; padding-top: 2px; }
-  .acct-top { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 6px; }
-  .acct-name { font-weight: 600; font-size: 15px; }
-  .bar { height: 8px; border-radius: 99px; background: #0c1118; border: 1px solid #2a3646; overflow: hidden; margin: 6px 0; }
-  .bar > span { display: block; height: 100%; background: linear-gradient(90deg, #2f7df6, #5aa7ff); }
-  ol, ul { margin: 0; padding-left: 20px; }
-  li { margin: 6px 0; }
-  pre { margin: 6px 0; padding: 10px 12px; background: #0c1118; border: 1px solid #2a3646; border-radius: 8px; overflow-x: auto; font-size: 13px; }
-  code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
-  p { margin: 0 0 10px; }
-  p:last-child { margin-bottom: 0; }
 </style>
 </head>
 <body>
@@ -60,79 +120,111 @@
   <h1>Marvis</h1>
   <p class="lead">腾讯 Marvis 的账号、额度与设备 QIMEI36。</p>
 
-  <div class="card">
-    <div class="row space">
-      <h2>账号与余量</h2>
+  <section id="accounts-sec">
+    <div class="sec-head">
+      <div class="sec-title">账号与余量</div>
       <button id="refresh" class="ghost small">刷新</button>
     </div>
-    <div id="accounts" class="muted">加载中…</div>
-  </div>
-
-  <div class="card">
-    <h2>登录 / 添加账号</h2>
-    <p>账号登录在 magpie 里做：<b>供应商 → marvis → 账号 → 添加账号</b>，支持 QQ / 微信 扫码，或「从本机 Marvis 导入」。</p>
-    <p>
-      <a id="toProviders" class="btn ghost" target="_blank" rel="noopener" href="#">打开 magpie 的供应商页</a>
-      <code style="margin-left:8px;color:#8fa1b6">或命令行：magpie plugin login marvis</code>
-    </p>
-  </div>
-
-  <div class="card">
-    <div class="row space">
-      <h2 style="margin:0">QIMEI36（设备指纹）</h2>
+    <div class="summary" id="summary">
+      <div class="item"><b>—</b>个账号</div>
+      <div class="item">总额度 <b>—</b></div>
+      <div class="item">总可用 <b>—</b></div>
     </div>
-    <label for="q" style="margin-top:10px">QIMEI36（36 位十六进制）</label>
-    <input id="q" name="q" inputmode="latin" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="64"
-           placeholder="在这里粘贴 36 位 QIMEI36，例如 0123456789abcdef0123456789abcdef0123（留空 = 每请求新申请）">
-    <div class="row" style="margin-top:12px">
-      <button id="save">保存</button>
-      <button id="clear" class="ghost">清空（改用每请求新申请）</button>
-      <span id="state"></span>
+    <div class="accts" id="accounts"><div class="glass card muted">加载中…</div></div>
+  </section>
+
+  <section>
+    <div class="sec-head"><div class="sec-title">登录 / 添加账号</div></div>
+    <div class="glass card">
+      <p>账号登录在 magpie 里做：<b>供应商 → marvis → 账号 → 添加账号</b>，支持 QQ / 微信扫码，或「从本机 Marvis 导入」。</p>
+      <p class="row">
+        <button id="toProviders" class="ghost">打开 magpie 的供应商页</button>
+        <span class="hint">或命令行：<code>magpie plugin login marvis</code></span>
+      </p>
     </div>
-    <div class="now" id="now">读取中…</div>
-    <p class="muted" style="margin-top:10px">
-      <b>填了</b> → 每个请求都用这一枚（推荐：官方客户端那枚长期可信）。<b>留空</b> → 每个请求自动申请一枚新的（备用方案）。
-    </p>
-  </div>
+  </section>
 
-  <div class="card">
-    <h2>怎么拿到这枚 QIMEI36？</h2>
-    <ol>
-      <li>在一台装了官方 Marvis 客户端并登录过的 Windows 电脑上，跑插件仓库里的脚本：
-        <pre>powershell -ExecutionPolicy Bypass -File scripts\get-official-qimei.ps1</pre>
-        它会打印出 36 位 hex（例：<code>0123456789abcdef0123456789abcdef0123</code>）。</li>
-      <li>或手动：打开 <code>%APPDATA%\Tencent\Marvis\db\</code>，在 <code>bc_0WIN06Y06DKV1IUQ_0e.db</code> 或它的 <code>-wal</code> 里搜 <code>"q36":"…"</code>
-        （Cookie 里也有 <code>qimei36=…</code>）。</li>
-      <li>把值粘贴到上面的输入框 → <b>保存</b>。不用重启，下一个请求就生效。</li>
-    </ol>
-  </div>
+  <section>
+    <div class="sec-head"><div class="sec-title">QIMEI36（设备指纹）</div></div>
+    <div class="glass card">
+      <div class="row" style="margin-bottom:10px">
+        <span class="hint">填了 → 每个请求都用这一枚（推荐：官方客户端那枚长期可信）</span>
+      </div>
+      <input id="q" name="q" inputmode="latin" spellcheck="false" autocomplete="off" autocapitalize="off" maxlength="64"
+             placeholder="在这里粘贴 36 位 QIMEI36，例如 0123456789abcdef0123456789abcdef0123（留空 = 每请求新申请）">
+      <div class="row" style="margin-top:12px">
+        <button id="save">保存</button>
+        <button id="clear" class="ghost">清空（改用每请求新申请）</button>
+        <span id="state"></span>
+      </div>
+      <div class="now" id="now">读取中…</div>
+    </div>
+  </section>
 
-  <div class="card">
-    <h2>说明</h2>
-    <ul>
-      <li>这枚 QIMEI36 跟那台机器的硬件画像绑定：<b>每台机器取自己那枚</b>，不要在大量机器上复制同一枚。</li>
-      <li>为什么推荐固定：2026-12-23 起，我们自己新申请的 qimei 只能发 1~3 次就会被上游 <code>4100404</code>（风控）；
-        官方客户端那枚实测可以长期复用（换账号、换出口连打 10+ 次全 200）。</li>
-      <li>留空（备用方案）：每请求向 qimei 服务申请一枚新的，不用官方客户端；但每请求都要申请一次，太频繁可能被 qimei 服务限流。</li>
-      <li>如果这枚 QIMEI36 也被风控（<code>4100404</code>）：重新用脚本取一枚（或换台机器取），再填到这里。</li>
-      <li>高级：环境变量 <code>MARVIS_QIMEI36</code> 优先于这里保存的值（设置后本页的输入会被覆盖）；
-        供应商卡片的插件开关「每请求新 QIMEI36（备用）」打开后，强制每请求新申请。</li>
-    </ul>
-  </div>
+  <section>
+    <div class="sec-head"><div class="sec-title">怎么拿到这枚 QIMEI36？</div></div>
+    <div class="glass card">
+      <ol>
+        <li>在一台装了官方 Marvis 客户端并登录过的 Windows 电脑上，跑插件仓库里的脚本：
+          <pre>powershell -ExecutionPolicy Bypass -File scripts\get-official-qimei.ps1</pre>
+          它会打印出 36 位 hex（例：<code>0123456789abcdef0123456789abcdef0123</code>）。</li>
+        <li>或手动：打开 <code>%APPDATA%\Tencent\Marvis\db\</code>，在 <code>bc_0WIN06Y06DKV1IUQ_0e.db</code> 或它的 <code>-wal</code> 里搜 <code>"q36":"…"</code>
+          （Cookie 里也有 <code>qimei36=…</code>）。</li>
+        <li>把值粘贴到上面的输入框 → <b>保存</b>。不用重启，下一个请求就生效。</li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><div class="sec-title">说明</div></div>
+    <div class="glass card">
+      <ul>
+        <li>这枚 QIMEI36 跟那台机器的硬件画像绑定：<b>每台机器取自己那枚</b>，不要在大量机器上复制同一枚。</li>
+        <li>为什么推荐固定：2026-12-23 起，我们自己新申请的 qimei 只能发 1~3 次就会被上游 <code>4100404</code>（风控）；
+          官方客户端那枚实测可以长期复用（换账号、换出口连打 10+ 次全 200）。</li>
+        <li>留空（备用方案）：每请求向 qimei 服务申请一枚新的，不用官方客户端；但每请求都要申请一次，太频繁可能被 qimei 服务限流。</li>
+        <li>如果这枚 QIMEI36 也被风控（<code>4100404</code>）：重新用脚本取一枚（或换台机器取），再填到这里。</li>
+        <li>高级：环境变量 <code>MARVIS_QIMEI36</code> 优先于这里保存的值；供应商卡片的插件开关「每请求新 QIMEI36（备用）」打开后，强制每请求新申请。</li>
+      </ul>
+    </div>
+  </section>
 </main>
+
 <script>
 const $ = (id) => document.getElementById(id)
 const input = $("q"), state = $("state"), now = $("now")
 
-// 「打开 magpie 的供应商页」链接（同源，bridge 会交给系统浏览器打开）
-try { $("toProviders").href = location.origin + "/?view=providers" } catch { }
+// 「账号与余量」用中文格式化
+function fmt(n) { return Number.isFinite(Number(n)) ? Number(n).toLocaleString("en-US") : "—" }
+function fmtShort(n) {
+  const v = Number(n)
+  if (!Number.isFinite(v)) return "—"
+  if (v >= 100000000) return (v / 100000000).toFixed(2) + " 亿"
+  if (v >= 10000) return (v / 10000).toFixed(1) + " 万"
+  return v.toLocaleString("en-US")
+}
+
+// 页面 URL：sandbox iframe 里 location.origin 是 "null"，只能用 protocol + host 拼
+function panelBase() {
+  try { return (location.protocol && location.protocol.startsWith("http")) ? (location.protocol + "//" + location.host) : "" } catch { return "" }
+}
+$("toProviders").onclick = async () => {
+  const base = panelBase()
+  const url = (base || "") + "/?view=providers"
+  try {
+    if (window.magpie?.open) {
+      const r = await window.magpie.open(url)
+      if (r && r.ok !== false) return
+    }
+  } catch { /* fallthrough */ }
+  try { window.open(url, "_blank", "noopener") } catch { /* sandbox 里可能被拦 */ }
+  try { location.href = url } catch { /* */ }
+}
 
 function say(text, cls) {
   state.textContent = text || ""
   state.className = cls || ""
 }
-
-function fmt(n) { return Number.isFinite(Number(n)) ? Number(n).toLocaleString("en-US") : "0" }
 
 function renderNow(d) {
   if (d.env) {
@@ -185,30 +277,50 @@ function loginLabel(t) {
   return t || ""
 }
 
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]))
+}
+
 function renderAccounts(d) {
   const box = $("accounts")
+  const sum = $("summary")
   const list = (d && d.accounts) || []
-  if (!list.length) { box.innerHTML = '<div class="muted">还没有登录账号（去上面「登录 / 添加账号」）。</div>'; return }
-  box.className = ""
+  // 汇总：账号数 / 总额度 / 总可用
+  let total = 0, avail = 0, onCount = 0, okCount = 0
+  for (const a of list) {
+    if (a.enabled) onCount++
+    if (a.usage?.ok) { okCount++; total += Number(a.usage.total || 0); avail += Number(a.usage.avail || 0) }
+  }
+  sum.innerHTML =
+    '<div class="item"><b>' + list.length + '</b>个账号' + (onCount ? ' · 启用 ' + onCount : '') + '</div>' +
+    '<div class="item">总额度 <b>' + fmt(total) + '</b></div>' +
+    '<div class="item">总可用 <b>' + fmt(avail) + '</b></div>'
+  if (!list.length) {
+    box.innerHTML = '<div class="glass card muted">还没有登录账号（去上面「登录 / 添加账号」）。</div>'
+    return
+  }
   box.innerHTML = list.map((a) => {
     const u = a.usage || {}
-    let quota = ""
+    let quota
     if (u.ok) {
-      const pct = u.total > 0 ? Math.min(100, Math.round((u.used / u.total) * 100)) : 0
-      quota = '<div class="bar"><span style="width:' + pct + '%"></span></div>' +
-        '<div class="muted">已用 <b style="color:#e8eef7">' + fmt(u.used) + '</b> / ' + fmt(u.total) +
-        ' · 可用 ' + fmt(u.avail) + (u.frozen > 0 ? ' · 冻结 ' + fmt(u.frozen) : '') +
-        ' · 每北京时间 0 点重置</div>'
+      const pct = u.total > 0 ? Math.max(0, Math.min(100, (u.used / u.total) * 100)) : 0
+      const w = pct > 0 && pct < 1 ? 1 : pct
+      quota = '<div class="bar"><span style="width:' + w.toFixed(1) + '%"></span></div>' +
+        '<div class="nums"><span>已用 <b>' + fmt(u.used) + '</b> / ' + fmt(u.total) + '</span>' +
+        '<span>可用 <b>' + fmt(u.avail) + '</b></span>' +
+        (u.frozen > 0 ? '<span>冻结 <b>' + fmt(u.frozen) + '</b></span>' : '') +
+        '<span>每北京时间 0 点重置</span></div>'
     } else {
-      quota = '<div class="muted" style="color:#ff7b72">额度读取失败：' + (u.error || '未知') + '</div>'
+      quota = '<div class="err">额度读取失败：' + esc(u.error || '未知') + '</div>'
     }
-    const exp = a.expiresAt ? new Date(a.expiresAt).toLocaleString() : ""
-    return '<div class="acct">' +
-      '<div class="acct-top"><span class="acct-name">' + (a.name || a.key) + '</span>' +
-      (a.enabled ? '<span class="tag fixed">已启用</span>' : '<span class="tag fresh">未启用</span>') +
-      (loginLabel(a.loginType) ? '<span class="tag" style="background:#1d2a3a;color:#9fb2c8">' + loginLabel(a.loginType) + '</span>' : '') +
-      '<span class="muted">openid ' + (a.openid8 || "") + '…' + (exp ? ' · 令牌到 ' + exp : '') + '</span></div>' +
-      quota + '</div>'
+    const exp = a.expiresAt ? new Date(a.expiresAt).toLocaleString("zh-CN", { hour12: false }) : ""
+    return '<div class="glass acct">' +
+      '<div class="acct-top">' +
+        '<span class="acct-name">' + esc(a.name || a.key) + '</span>' +
+        (a.enabled ? '<span class="tag on">已启用</span>' : '<span class="tag off">未启用</span>') +
+        (loginLabel(a.loginType) ? '<span class="tag kind">' + loginLabel(a.loginType) + '</span>' : '') +
+        (exp ? '<span class="acct-meta">令牌到 ' + esc(exp) + '</span>' : '') +
+      '</div>' + quota + '</div>'
   }).join("")
 }
 
@@ -219,11 +331,9 @@ async function loadAccounts() {
   $("refresh").disabled = true
   try {
     const r = await fetch("api/accounts", { cache: "no-store" })
-    const d = await r.json()
-    renderAccounts(d)
+    renderAccounts(await r.json())
   } catch (e) {
-    $("accounts").className = "muted"
-    $("accounts").textContent = "读取账号失败：" + e
+    $("accounts").innerHTML = '<div class="glass card muted">读取账号失败：' + esc(e) + '</div>'
   } finally {
     loadingAccounts = false
     $("refresh").disabled = false

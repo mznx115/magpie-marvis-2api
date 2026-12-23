@@ -28,7 +28,7 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 - [HOOKS.md](./HOOKS.md) — magpie 插件的钩子契约（改代码前必读）
 - [GUIDE.md](./GUIDE.md) — 从零写一个 magpie 插件的顺序
 - [CHECKLIST.md](./CHECKLIST.md) — 交付前 / 发版前两张表
-- [docs/uskey-service.md](./docs/uskey-service.md) — 出票桥（可选，多机共用一个账号池时才需要）
+- [docs/uskey-service.md](./docs/uskey-service.md) — 出票协议与参考实现（可选；插件已内置现签，3439 服务也提供 /uskey）
 - [THIRD-PARTY.md](./THIRD-PARTY.md) — 第三方代码声明
 
 **只是想用的话，读完 DEPLOY-WITH-AI.md 就够了**，其它是给改代码的人看的。
@@ -170,15 +170,15 @@ magpie plugin login marvis
 magpie 重启  读回缓存（3ms）
 ```
 
-设备身份按 `originOpenID` 隔离：每个账号一台独立虚拟设备，MAC 由 openid 的
-sha256 派生（确定性），所以重启、换机、删缓存都不会换设备。
+**出票全在插件里自己做（0.4.10 起）**：`generateQimei`（申请 qimei36，纯 JS）+ `mintUskey`（现签 504 票，纯 JS）。
+不再需要单独的出票桥（旧的 4617 Python 桥可以停掉）；
 
-**可选的加速层**（只有我们自己服务器上这么跑）：如果本机起了出票桥，
-配 `MARVIS_USKEY_URL` 后插件会优先问它，冷启动更快一点。没有也不影响功能。
-
+页面服务（3439）也带了兼容端点的 `/uskey`（与旧桥同样的请求/返回形状，内部走同一套 JS 现申请）：
 ```
-POST /uskey   {"bus_info": "…", "guid": "…"}  →  {"uskey": "…", "qimei36": "…"}
+POST http://127.0.0.1:3439/uskey  {"bus_info": "…", "guid": "…"}  →  {"ok":true,"uskey":"…","qimei36":"…"}
+GET  http://127.0.0.1:3439/health →  {"ok":true,"backend":"node"}
 ```
+如果显式配了 `MARVIS_USKEY_URL`，它只作为「本地生成失败时的兜底」。
 
 参考实现（Python）在 `examples/uskey-service/`，只是给你对照用的，**不必部署**。
 

@@ -15,7 +15,7 @@
 
 import http from "node:http"
 import { readFileSync } from "node:fs"
-import { fixedQimei36, readSavedQimei36, writeSavedQimei36, configDir } from "../marvis/fingerprint.mjs"
+import { fixedQimei36, readSavedQimei36, writeSavedQimei36, configDir, freshDevicePair } from "../marvis/fingerprint.mjs"
 import { BASE } from "../context.mjs"
 import { businessHeaders } from "../marvis/protocol.mjs"
 import { nextResetAt } from "../hooks/usage.mjs"
@@ -167,6 +167,39 @@ async function handle(req, res) {
       sendJson(res, 200, { ok: true, saved, effective: fixedQimei36() })
     } catch (e) {
       sendJson(res, 400, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
+    }
+    return
+  }
+
+  // —— 出票桥并入（0.4.10）：原来单独的 4617 python 服务现在由本服务代劳 ——
+  // POST /uskey  {bus_info, guid, fresh}  → {ok, uskey, len, qimei36, qimei_source}
+  // 与旧桥的返回形状一致；这里总是现申请一枚新 qimei + 现签（旧的 per-openid 设备表已不用）。
+  if (req.method === "GET" && path === "/health") {
+    sendJson(res, 200, { ok: true, backend: "node", service: "marvis-qimei-page" })
+    return
+  }
+  if (req.method === "POST" && path === "/uskey") {
+    let body = {}
+    try {
+      body = JSON.parse((await readBody(req, 64 * 1024)) || "{}")
+    } catch {
+      sendJson(res, 400, { ok: false, error: "bad json" })
+      return
+    }
+    const busInfo = String(body?.bus_info || "").trim()
+    if (!busInfo) {
+      sendJson(res, 400, { ok: false, error: "bus_info required" })
+      return
+    }
+    try {
+      const { uskey, qimei36 } = await freshDevicePair(busInfo)
+      if (!uskey) {
+        sendJson(res, 503, { ok: false, error: "uskey unavailable" })
+        return
+      }
+      sendJson(res, 200, { ok: true, uskey, len: uskey.length, qimei36, qimei_source: "fresh", backend: "node" })
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
     }
     return
   }

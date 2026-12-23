@@ -1,5 +1,19 @@
 # 更新记录
 
+## 0.4.10 — 2026-12-23
+
+### 出票并进 3439 服务 + 页面重做（白底磨砂玻璃 / 每账号卡片 / 汇总 / 去 openid / 修供应商按钮）
+
+- **出票桥并入**：插件 0.4.10 起走**本地 JS 现申请**（`freshDevicePair`: 随机 MAC → generateQimei → mintUskey）
+  不再依赖 4617 python 桥；3439 页面服务新增 `POST /uskey`（与旧桥同形状）+ `GET /health`
+  `pairOf()` 顺序：固定设备（面板/环境变量）→ 本地现申请 → 出票桥（仅当显式设了 MARVIS_USKEY_URL 才兜底）
+- 页面 UI 重做：白底 + 渐变光晕；卡片改磨砂玻璃（backdrop-filter）；去掉外层大卡片，每块独立；
+  **每个账号一张独立卡片**（名称 / 启用标签 / 登录类型 / 令牌到期 / 进度条 / 已用·可用·冻结）
+  标题栏下加**汇总**：账号数 · 总额度 · 总可用
+  不再显示 openid
+  「打开 magpie 的供应商页」改用 `window.magpie.open()`（原 `location.origin` 在 sandbox 里是 "null"，链接拼坏了）
+- 测试 195 pass / check 42
+
 ## 0.4.9 — 2026-12-23
 
 ### 页面改名「Marvis」；账号与余量搬到页面里（QIMEI36 输入仍在此页）

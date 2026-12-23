@@ -60,23 +60,51 @@ export function qimei36() {
 
 
 /**
- * 一次取回「uskey + 同源 qimei36」—— **每次调用都现申请一枚新 qimei36**。
+ * 本地现申请一枚新 qimei36 + 按本次 bus_info 现签 uskey（不依赖任何外部出票桥）。
  *
- * 2026-12-23 起上游要求「qimei 刚申请就要用上」：同一枚 qimei 复用 1~2 次后
- * 就会 4100404（实测：每请求新 qimei 连打 5 次全 200；同一枚打第 2~3 次就被拦）。
- * 所以不再按账号缓存设备 —— 每次请求：随机 MAC → 新 qimei36 → 按本次 bus_info 现签 uskey。
+ * 流程：随机 MAC → generateQimei（向 qimei 服务申请）→ mintUskey（504 票）。
+ * 2026-12-23 起上游要求「qimei 刚申请就要用上」：同一枚 qimei 复用 1~2 次后 4100404，
+ * 所以每个请求都现申请一枚新的。
+ * ⚠ 测试环境（NODE_TEST_CONTEXT）关掉：单元测试会把全局 fetch 换成 mock 来数调用次数。
+ * @param {string} busInfo
+ * @returns {Promise<{uskey: string, qimei36: string}>}
+ */
+export async function freshDevicePair(busInfo) {
+  if (!busInfo || !localQimeiEnabled()) return { uskey: "", qimei36: "" }
+  const cfg = qimeiConfig()
+  if (!cfg) return { uskey: "", qimei36: "" }
+  try {
+    const { qimei36 } = await generateQimei(randomMac(), cfg)
+    const uskey = mintUskey(qimei36, busInfo)
+    if (uskey) return { uskey, qimei36 }
+  } catch (err) {
+    if (!localQimeiFailLogged) {
+      localQimeiFailLogged = true
+      try {
+        console.error("[qimei] 本地生成失败（后续不再重复）: " +
+          (err && err.message ? err.message : String(err)))
+      } catch { /* 没有 console 就放弃 */ }
+    }
+  }
+  return { uskey: "", qimei36: "" }
+}
+
+/**
+ * 一次取回「uskey + 同源 qimei36」。
+ *
+ * 顺序：固定设备（面板页填了 / 环境变量 MARVIS_QIMEI36 才有）→ 本地现申请一枚新 qimei →
+ * （兜底）显式配了 MARVIS_USKEY_URL 的出票桥。
+ * `opts.fresh === true`（插件开关 qimei_fresh）= 强制每请求新 qimei，忽略固定设备。
  *
  * @param {string} busInfo 含 originOpenID 的 bus_info
  * @param {string} guid    设备 guid
+ * @param {{ fresh?: boolean }} [opts]
  * @returns {{ uskey: string, qimei36: string }}
  */
 export async function pairOf(busInfo, guid = "", opts = {}) {
   if (!busInfo) return { uskey: "", qimei36: "" }
 
-  // ⓿ 固定设备：面板「Marvis QIMEI36」页填的 / MARVIS_QIMEI36 环境变量给的那枚
-  //    （从官方客户端取，长期可信）；每次请求仍按本次 bus_info 现签 uskey。
-  //    没填 → 走下面的每请求新 qimei（备用方案）。
-  //    opts.fresh === true（插件开关 qimei_fresh）= 强制每请求新 qimei，忽略固定设备。
+  // ⓿ 固定设备（面板「Marvis」页填的 / MARVIS_QIMEI36 环境变量）
   const fixed = opts.fresh === true ? "" : fixedQimei36()
   if (fixed) {
     try {
@@ -85,31 +113,13 @@ export async function pairOf(busInfo, guid = "", opts = {}) {
     } catch { /* 签不出来就退回 fresh */ }
   }
 
-  // ① 出票桥：fresh:true 让它现生成一台新设备（不落盘、不复用）
+  // ① 本地现申请一枚新 qimei + 现签（0.4.10 起不再依赖 4617 出票桥）
+  const fresh = await freshDevicePair(busInfo)
+  if (fresh.uskey) return fresh
+
+  // ② 兜底：显式配了 MARVIS_USKEY_URL（出票桥 / 3439 服务的 /uskey）才问它
   const p = await fetchPair(busInfo, guid, { fresh: true })
   if (p.uskey) return p
-
-  // ② 出票桥不可用（没部署 / 没启动 / 超时）→ 本地生成：随机 MAC → 新 qimei → 现签。
-  //    ⚠ 测试环境必须关掉：单元测试会把全局 fetch 换成 mock 来数调用次数。
-  if (localQimeiEnabled()) {
-    const cfg = qimeiConfig()
-    if (cfg) {
-      try {
-        const { qimei36 } = await generateQimei(randomMac(), cfg)
-        const uskey = mintUskey(qimei36, busInfo)
-        if (uskey) return { uskey, qimei36 }
-      } catch (err) {
-        // 只报一次：静默吞掉会让「算法不可用」这种问题完全看不出来
-        if (!localQimeiFailLogged) {
-          localQimeiFailLogged = true
-          try {
-            console.error("[qimei] 本地生成失败（后续不再重复）: " +
-              (err && err.message ? err.message : String(err)))
-          } catch { /* 没有 console 就放弃 */ }
-        }
-      }
-    }
-  }
   return { uskey: "", qimei36: "" }
 }
 
