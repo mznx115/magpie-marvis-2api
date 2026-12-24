@@ -1,0 +1,89 @@
+name: release-qimei-exe
+
+# 推 qimei-exe-v* tag（或在 Actions 里手动填 tag）→ Windows runner 上构建
+# dist/marvis-qimei.exe 并发布到 GitHub Release，供他人直接下载。
+#
+# Beacon SDK 四件套放在仓库根目录 native/；构建前校验 SHA256 防止文件损坏。
+
+on:
+  push:
+    tags:
+      - "qimei-exe-v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布到的 tag，例如 qimei-exe-v1
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 校验 native/ 四件套（SHA256）
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = @{
+            'beacon_napi.node'   = 'bdd4d4a6831336e474950186c7745c1153adb4adb6f6dfe5fbd15a0b53ea536d'
+            'beacon_sdk.dll'     = '8b7ffdfe2ad4dbcf27421a293dad0f9250fcd5912cacde9a86265192b5e10923'
+            'beacon_wrapper.dll' = '62fbb0a9e3585735093808f833168bfa8c6f690fdd284ecd53139e6058aa6d5a'
+            'qimei.dll'          = 'b0ad092dbc806a23ee578f863dc3fb99cefec4b98a1aaf6d1c6dca047b257b00'
+          }
+          foreach ($name in $expected.Keys) {
+            $src = Join-Path 'native' $name
+            if (-not (Test-Path $src)) { throw "仓库缺少 native/$name" }
+            $hash = (Get-FileHash $src -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($hash -ne $expected[$name]) { throw "$name 的 SHA256 不匹配：$hash" }
+          }
+          Get-ChildItem native | Select-Object Name, Length
+
+      - name: 安装构建依赖
+        run: npm install --no-audit --no-fund
+
+      - name: 构建 marvis-qimei.exe
+        run: npm run build:qimei-exe
+
+      - name: 冒烟测试 EXE
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $out = & .\dist\marvis-qimei.exe
+          if ($LASTEXITCODE -ne 0) { throw "EXE 退出码 $LASTEXITCODE" }
+          $q = ($out | Select-Object -First 1).Trim()
+          if ($q -notmatch '^[0-9a-f]{36,40}$') { throw "输出不是合法 qimei36：$q" }
+          Write-Host "EXE 正常输出 qimei36（长度 $($q.Length)）"
+
+      - name: 发布 GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: "marvis-qimei.exe：Beacon SDK 获取本机真实 qimei36"
+          body: |
+            用本机 Marvis 客户端自带的 Beacon SDK（beacon_napi.node + 3 个 DLL）离线读取真实设备 qimei36 的 Windows 单文件工具（不需要安装 Node.js）。
+
+            用法：
+            1. 下载 marvis-qimei.exe
+            2. 双击运行，或在 PowerShell / cmd 中运行：marvis-qimei.exe
+            3. stdout 输出一行 qimei36（36 位 hex）；脚本里可直接取：$q = .\marvis-qimei.exe
+
+            首次运行会把内嵌的 Beacon SDK 四件套释放到 %TEMP%\marvis-qimei-native，之后复用。
+
+            说明：
+            - 只支持 Windows x64；只做本地计算，不联网；qimei36 按设备生成，换一台电脑值不同
+            - 仅用于本机 Marvis 账号 / 设备调试，请勿把 qimei36 分享给他人
+            - EXE 未签名，首次运行可能触发 SmartScreen 提示
+            - 源码与构建脚本：qimei-exe 分支（node tools/qimei36.mjs / npm run build:qimei-exe）
+          files: dist/marvis-qimei.exe
+          fail_on_unmatched_files: true
