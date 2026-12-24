@@ -296,11 +296,14 @@ async function accountsPayload() {
   // 账号顺序跟 magpie 供应商页一致：logins.json 里的 order（1,2,3…，用户在供应商页拖动/上移下移会改它）
   /** @type {Map<string, number>} */
   const orderByUser = new Map()
+  // 「主要账号」(在供应商页点「设为主要」→ logins.json 里 first=true) 永远排第一个
+  const primaryUsers = new Set()
   if (Array.isArray(logins)) {
     for (const e of logins) {
       if (e && e.agent === "plugin:marvis") {
         const u = String(e.user || "")
         onByUser.set(u, e.on === true)
+        if (e.first === true) primaryUsers.add(u)
         const o = Number(e.order)
         if (Number.isFinite(o)) orderByUser.set(u, o)
       }
@@ -340,6 +343,9 @@ async function accountsPayload() {
   }
   // 按 magpie 供应商页里的账号顺序排（logins.json 的 order）；没有 order 的排最后
   out.sort((a, b) => {
+    const pa = primaryUsers.has(a.name) ? 0 : 1
+    const pb = primaryUsers.has(b.name) ? 0 : 1
+    if (pa !== pb) return pa - pb
     const oa = orderByUser.has(a.name) ? orderByUser.get(a.name) : Number.MAX_SAFE_INTEGER
     const ob = orderByUser.has(b.name) ? orderByUser.get(b.name) : Number.MAX_SAFE_INTEGER
     if (oa !== ob) return oa - ob

@@ -235,7 +235,7 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\get-official-qimei.ps1"</pre
     <button id="qsave">保存</button>
     <button id="qclear" class="ghost">清空（跟随全局）</button>
     <button id="qread" class="ghost">从本机 Marvis 客户端读取</button>
-    <button id="qcancel" class="ghost">取消</button>
+    <button id="qcancel" class="ghost">关闭</button>
     <span id="qstate"></span>
   </div>
   <div id="qcand" class="row" style="margin-top:10px"></div>
@@ -591,9 +591,10 @@ async function saveAccountQimei(q, okText) {
   }
 }
 
-$("qsave").onclick = async () => { await saveAccountQimei($("qi").value) }
-$("qclear").onclick = async () => { $("qi").value = ""; await saveAccountQimei("") }
-$("qcancel").onclick = () => { const d = $("qdlg"); if (typeof d.close === "function") d.close(); else d.removeAttribute("open") }
+function closeQDialog() { const d = $("qdlg"); if (typeof d.close === "function") d.close(); else d.removeAttribute("open") }
+$("qsave").onclick = async () => { if (await saveAccountQimei($("qi").value)) setTimeout(closeQDialog, 500) }
+$("qclear").onclick = async () => { $("qi").value = ""; if (await saveAccountQimei("")) setTimeout(closeQDialog, 500) }
+$("qcancel").onclick = closeQDialog
 $("qread").onclick = async () => {
   qsay("正在扫描本机 Marvis 客户端数据…")
   try {
