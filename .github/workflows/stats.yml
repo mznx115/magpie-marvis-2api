@@ -4,7 +4,7 @@ name: stats
 # —— 主分支每来一个提交，magpie 就会给所有用户弹「插件有更新」（issue #31）。
 on:
   schedule:
-    - cron: "20 1 * * *" # 每天 09:20（北京时间）
+    - cron: "20 * * * *" # 每小时 :20 跑一次（UTC），让下载数每小时更新
   workflow_dispatch:
 
 permissions:
