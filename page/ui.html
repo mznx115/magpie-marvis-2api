@@ -698,14 +698,17 @@ const NODE_HINTS = [
   ["internal", "内部通道"],
   ["preview", "预览通道"],
 ]
-function nodeHint(served, expected) {
+function nodeHint(served, expected, kind) {
   const name = String(served || "")
   if (!name) return ""
+  // 已知节点后缀一律备注（official 官方通道 / external 外部通道 / h20 / volcengine…），
+  // 与「节点1 / 节点2」标签并存
   for (const [suffix, label] of NODE_HINTS) {
     if (name.endsWith("-" + suffix)) return '<span class="srv-hint">' + label + '</span>'
   }
-  // 只有「同族但不同名」才谈节点尾缀；名字本身就是模型名（hy4-flash / HY-Vision-2.0-instruct）不标
-  if (String(name) === String(expected || "")) return ""
+  // 认不出的尾缀：只在「同族但不同名」时提示可能是新节点；
+  // 名字本身就是模型名（hy4-flash / HY-Vision-2.0-instruct）不标
+  if (kind !== "family") return ""
   const m = /-([a-z0-9]{2,12})$/i.exec(name)
   if (m && !/^\d{4}$/.test(m[1])) return '<span class="srv-hint">未知后缀（可能是新节点）</span>'
   return ""
@@ -725,7 +728,7 @@ function renderServed(d) {
     const tag = kindTag(r)
     return '<div class="srv-row"><span class="srv-name">' + esc(r.display) + '</span>' +
            '<span class="srv-arrow">→</span>' +
-           '<span class="srv-served">' + esc(served) + (r.kind === "family" ? nodeHint(r.served, r.expected) : "") + tag + '</span></div>'
+           '<span class="srv-served">' + esc(served) + nodeHint(r.served, r.expected, r.kind) + tag + '</span></div>'
   }).join("")
 }
 
