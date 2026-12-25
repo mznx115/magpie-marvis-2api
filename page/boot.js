@@ -18,12 +18,14 @@
     try { location.replace(base + "/"); } catch {}
   };
   if (said()) said().textContent = "正在连接 " + base + " …";
-  go();
-  // 宿主还没起好时，WebKit 会静默停在带路页；隔 1.5s 再跳，最多 20 次。
+  // 插件刚升级/宿主刚重启时，本地服务可能还有几秒空窗；先等 1.2s 再跳，
+  // 减少"跳过去正好撞上 127.0.0.1 拒绝连接"的概率（页面 CSP 是 connect-src 'none'，
+  // 没法用 fetch 探测，只能整页跳；跳失败后 WebKit 的错误页不会跑我们的脚本，所以要提前等）。
+  setTimeout(go, 1200);
   const timer = setInterval(() => {
     tries += 1;
-    if (tries > 20) { clearInterval(timer); if (said()) said().textContent = "连不上 " + base + "（服务没起来？）"; return; }
-    if (said()) said().textContent = "正在等待插件服务启动… (" + tries + "/20)";
+    if (tries > 40) { clearInterval(timer); if (said()) said().textContent = "连不上 " + base + "（插件服务没起来？刷新一下这个页面）"; return; }
+    if (said()) said().textContent = "正在等待插件服务启动… (" + tries + "/40) — 若停在这里，刷新页面即可";
     go();
   }, 1500);
 })();
