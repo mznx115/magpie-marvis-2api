@@ -59,6 +59,18 @@ const AUTH_EXPIRED = /4100403|登录态过期|未登录/
  * ⚠ 不要把「改哪一句」写死成唯一修法：不同客户端首句不同（issue #38 的 ZCode 提示词不可配置，
  *   用户侧根本没有可改的地方），写死一家会在别家命中时把人带偏。
  */
+/** 403 同签名短路缓存（body hash → 时间戳），issue #32：客户端会把同一份内容重打几十次 */
+const BLOCKED_SIG_TTL_MS = 60_000
+const blockedSignatures = new Map()
+const loggedSigs = new Set()
+/** 单测里默认不启用短路（同一进程内多次相同 body 会互相污染）；需要测时设 MARVIS_BLOCK_SIG_TEST=1 */
+function blockSigEnabled() {
+  return !process.env.NODE_TEST_CONTEXT || process.env.MARVIS_BLOCK_SIG_TEST === "1"
+}
+function hashText(text) {
+  return createHash("sha1").update(String(text || "")).digest("hex").slice(0, 16)
+}
+
 const CONTENT_FILTER_HINT =
   "上游内容过滤拦截：系统提示词首句被当成了身份指纹（不是密钥或登录问题）。" +
   "插件不再替你猜「哪句能过」—— 上游的黑名单一直在长，今天能过的改写明天就被加进去。" +
@@ -169,7 +181,9 @@ function withFirstLine(messages, text) {
   const out = messages.map((message) => {
     if (touched) return message
     if (!message || typeof message !== "object") return message
-    if (message.role !== "system" || typeof message.content !== "string") return message
+    // system 与 developer 都算「身份/指令」消息（codex 这类客户端用 developer，issue #32）
+    const role = message.role
+    if ((role !== "system" && role !== "developer") || typeof message.content !== "string") return message
     touched = true
     const line = firstLineOf(message.content)
     return { ...message, content: text + message.content.slice(line.length) }
@@ -195,6 +209,21 @@ function withFirstLine(messages, text) {
  * @param {string} text  要写进去的第一行（整行替换，行内其余内容与后续行不动）
  * @returns {object} 改过的**新对象**，或原对象（没得改）
  */
+function hasRewritableSystem(json) {
+  if (!json || typeof json !== "object") return false
+  if (Array.isArray(json.messages)) {
+    for (const m of json.messages) {
+      if (m && typeof m === "object" && (m.role === "system" || m.role === "developer") && typeof m.content === "string" && m.content.trim()) return true
+    }
+  }
+  if (typeof json.instructions === "string" && json.instructions.trim()) return true
+  if (typeof json.system === "string" && json.system.trim()) return true
+  if (Array.isArray(json.system)) {
+    for (const b of json.system) if (b && b.type === "text" && typeof b.text === "string" && b.text.trim()) return true
+  }
+  return false
+}
+
 function withFirstLineInBody(json, text) {
   if (!json || typeof json !== "object") return json
   let out = json
@@ -653,6 +682,20 @@ export function loaderHook(input, options = {}) {
           )
         }
 
+        // 同签名 60 秒内已被判 403 content_filter：本地直接回，不再打上游（issue #32 的 33 连打）
+        const blockSig = `${body ? String(body).length : 0}:${hashText(originalBody || body || "")}`
+        if (blockSigEnabled()) {
+          const nowMs = Date.now()
+          for (const [k, at] of blockedSignatures) if (nowMs - at > BLOCKED_SIG_TTL_MS) blockedSignatures.delete(k)
+          if (blockedSignatures.has(blockSig)) {
+            return errorResponse(
+              403,
+              "content_filtered",
+              CONTENT_FILTER_HINT + "\n\n上游原文：（同一请求 60 秒内已被判 403，本地短路，未再请求上游）\n兜底：skipped",
+            )
+          }
+        }
+
         let response
         try {
           response = await callUpstream(body)
@@ -756,13 +799,34 @@ export function loaderHook(input, options = {}) {
         //   而 403 + 这个组合目前只出现在内容过滤上（模型无权限是 400「无效模型id」）。
         //   宁可多给一句「进群」，也不要把人甩回宿主那句「API 密钥无效」。
         if (response.status === 403 && /非法请求|permission_error/i.test(text)) {
-          // 兜底：把 system 首行换成**用户自己写的那句**（选项「提示词首行替换」；留空 = 内置兜底句）
+          // 兜底：把 system/developer 首行换成**用户自己写的那句**（选项「提示词首行替换」；留空 = 内置兜底句）
           // 重试一次。已经是那句就不白试（省一次请求，也不掩盖真问题）。
-          if (firstLine.mode === "blocked" && requestJson && systemFirstLine !== firstLine.text) {
+          const rewritable = requestJson ? hasRewritableSystem(requestJson) : false
+          let fallback = rewritable ? "retried" : "not_applicable"
+          if (firstLine.mode === "blocked" && requestJson && rewritable && systemFirstLine !== firstLine.text) {
             const retried = await retryWithFallbackFirstLine(requestJson)
             if (retried) return retried
+            fallback = "retried_still_blocked"
           }
-          return errorResponse(403, "content_filtered", CONTENT_FILTER_HINT)
+          // 记下签名：60 秒内同样的字节再来就直接本地短路（issue #32）
+          if (blockSigEnabled()) blockedSignatures.set(blockSig, Date.now())
+          const upstreamSnippet = text.replace(/\s+/g, " ").slice(0, 200)
+          // 上游原文进 magpie 日志（同一签名 60 秒只打一次），issue #32 需要的"上游 body 前 300 字"
+          if (blockSigEnabled() && !loggedSigs.has(blockSig)) {
+            loggedSigs.add(blockSig)
+            try { console.error(`[marvis] 403 非法请求 fallback=${fallback} body=${upstreamSnippet}`) } catch {}
+          }
+          // MARVIS_403_RETRYABLE=1：把这类 403 当"临时状态"回 429 + Retry-After，让客户端退避重试而不是判死
+          const retryable = process.env.MARVIS_403_RETRYABLE === "1" || process.env.MARVIS_403_RETRYABLE === "true"
+          return errorResponse(
+            retryable ? 429 : 403,
+            retryable ? "content_filtered_retryable" : "content_filtered",
+            CONTENT_FILTER_HINT +
+              `\n\n上游原文：${upstreamSnippet}` +
+              `\n兜底：${fallback}` +
+              (retryable ? "\n（按 MARVIS_403_RETRYABLE 当作临时状态返回 429，建议 60 秒后重试）" : ""),
+            retryable ? { "retry-after": "60" } : {},
+          )
         }
         // 上游「输入太长」：**必须转成 5xx**，否则宿主把它当客户端错误直接回给对话，
         // 不会换下一家。实测同一份 49 万 tokens 的请求，上一发 200、这一发
@@ -787,7 +851,7 @@ export function loaderHook(input, options = {}) {
 }
 
 export { DEFAULT_MODEL, credsOf }
-import { randomUUID } from "node:crypto"
+import { randomUUID, createHash } from "node:crypto"
 
 /**
  * 从 magpie 传进来的 init.body 里取 model，并生成一组会话身份。

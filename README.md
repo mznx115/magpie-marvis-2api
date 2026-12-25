@@ -16,11 +16,12 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ## 下载统计
 
-<!-- stats-chart:start -->
-![每日累计下载](https://quickchart.io/chart?c=%7B%22type%22%3A%22line%22%2C%22data%22%3A%7B%22labels%22%3A%5B%2212-24%22%2C%2212-25%22%5D%2C%22datasets%22%3A%5B%7B%22label%22%3A%22%E7%B4%AF%E8%AE%A1%E4%B8%8B%E8%BD%BD%22%2C%22data%22%3A%5B677%2C711%5D%2C%22borderColor%22%3A%22%231f6feb%22%2C%22backgroundColor%22%3A%22rgba%2831%2C111%2C235%2C0.12%29%22%2C%22fill%22%3Atrue%2C%22tension%22%3A0.3%2C%22borderWidth%22%3A2%2C%22pointRadius%22%3A2%7D%5D%7D%2C%22options%22%3A%7B%22legend%22%3A%7B%22display%22%3Afalse%7D%2C%22plugins%22%3A%7B%22datalabels%22%3A%7B%22display%22%3Afalse%7D%7D%2C%22scales%22%3A%7B%22yAxes%22%3A%5B%7B%22ticks%22%3A%7B%22beginAtZero%22%3Afalse%7D%7D%5D%7D%7D%7D&w=760&h=280&bkg=white&f=png)
-<!-- stats-chart:end -->
+[![总下载](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftry2223%2Fmagpie-marvis-2api%2Fstats%2Fstats%2Fsummary.json&query=total&label=%E4%B8%8B%E8%BD%BD&suffix=%20%E6%AC%A1&color=blue)](https://github.com/try2223/magpie-marvis-2api/blob/stats/stats/README.md)
+[![安装包](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftry2223%2Fmagpie-marvis-2api%2Fstats%2Fstats%2Fsummary.json&query=packages&label=%E5%AE%89%E8%A3%85%E5%8C%85&color=success)](https://github.com/try2223/magpie-marvis-2api/blob/stats/stats/README.md)
+[![Star](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftry2223%2Fmagpie-marvis-2api%2Fstats%2Fstats%2Fsummary.json&query=stars&label=Star&color=yellow)](https://github.com/try2223/magpie-marvis-2api/stargazers)
 
-每日下载量 / 各版本明细见 [stats/README.md](./stats/README.md)（每天由 [stats 工作流](./.github/workflows/stats.yml) 自动更新）。
+每日增量、各版本明细与折线图在 [`stats` 分支](./../../tree/stats/stats)（每天 09:20 由
+[stats 工作流](./.github/workflows/stats.yml) 更新；**快照只写 stats 分支，不往 main 提交**，避免给你弹插件更新）。
 
 ## 文档地图
 

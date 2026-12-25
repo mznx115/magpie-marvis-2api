@@ -1,11 +1,10 @@
 name: stats
 
-# 每天抓一次下载量，写进 stats/ 并更新 README 里的折线图。
-# 想立刻跑一次：Actions → stats → Run workflow。
-
+# 下载量快照：**只写 `stats` 分支**，不往 main 提交
+# —— 主分支每来一个提交，magpie 就会给所有用户弹「插件有更新」（issue #31）。
 on:
   schedule:
-    - cron: "20 1 * * *" # 09:20 北京时间
+    - cron: "20 1 * * *" # 每天 09:20（北京时间）
   workflow_dispatch:
 
 permissions:
@@ -19,29 +18,47 @@ jobs:
   snapshot:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: 取 main（脚本与工具在 main 上）
+        uses: actions/checkout@v4
         with:
-          ref: main
+          path: src
+          fetch-depth: 1
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: 抓取下载量
-        env:
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
-        run: python3 tools/stats_snapshot.py
-
-      - name: 提交统计
+      - name: 取 stats 分支（没有就从空分支建）
         run: |
+          cd "$GITHUB_WORKSPACE"
+          git init -q out
+          cd out
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin stats 2>/dev/null; then
+            git checkout -q -B stats FETCH_HEAD
+            echo "已取到 stats 分支"
+          else
+            git checkout -q --orphan stats
+            echo "stats 分支不存在，新建"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 抓快照（只写 stats/，不动 README）
+        run: |
+          mkdir -p out/stats
+          cd src
+          GITHUB_REPOSITORY="${GITHUB_REPOSITORY}" python3 tools/stats_snapshot.py --no-readme
+          cp -f stats/history.json stats/summary.json stats/README.md ../out/stats/
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 提交到 stats 分支
+        run: |
+          cd out
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if [ -z "$(git status --porcelain stats/ README.md)" ]; then
-            echo "统计没有变化，跳过提交"
+          git add stats
+          if git diff --cached --quiet; then
+            echo "没有变化，跳过提交"
             exit 0
           fi
-          git add stats/ README.md
-          git commit -m "stats: 下载量快照 $(date -u +%F)"
-          git push
+          git commit -q -m "stats: 下载量快照 $(date -u +%F)"
+          git push -q origin stats
+          echo "已推送到 stats 分支（main 不动）"

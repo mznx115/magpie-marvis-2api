@@ -1,5 +1,20 @@
 # 更新记录
 
+## 0.5.2 — 2026-12-25
+
+### 修 issue #32：403「非法请求」的可定位性与重试语义
+
+- 403 content_filtered 的错误文案现在带 **上游原文**（body 前 200 字）和 **兜底状态**：`not_applicable` / `retried` / `retried_still_blocked`
+- 兜底改写覆盖 **`developer` 角色**（codex 等客户端用这个角色，之前静默 no-op）；`instructions` / Anthropic `system` 原有覆盖不变
+- **同签名 60 秒短路**：同一份请求体被判过 403 后，60 秒内再来直接本地回 403，不再打上游（治理"同一份内容重打 33 次"）
+- 新环境变量 `MARVIS_403_RETRYABLE=1`：把这类 403 当临时状态回 **429 + Retry-After: 60**，客户端会退避重试而不是把整轮对话判死（默认关，保持原行为）
+- 403 时向上游日志打一行 `[marvis] 403 非法请求 fallback=… body=…`（同签名 60 秒一次），方便对上游原文
+
+### 修 issue #31：下载量快照不再往 main 提交
+
+- `stats.yml` 改为 **只写 `stats` 分支**（`history.json` / `summary.json` / `README.md`），main 不再产生快照提交 → 不再触发插件更新提醒
+- README 的下载统计改成 **shields 动态徽章**（读 `stats` 分支的 `summary.json`）+ 指向 stats 分支明细，主文档不再需要每日更新
+
 ## 0.5.1 — 2026-12-24
 
 ### 修：账号顺序跟随 magpie 的「主要账号」

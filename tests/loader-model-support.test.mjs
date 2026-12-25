@@ -150,6 +150,7 @@ test.skip("kimi-k2.5（stream:true）→ 本地 404，fetch 0 次（旧实现会
     await assertLocalModelUnavailable(res, s.calls)
   } finally {
     s.restore()
+    delete process.env.MARVIS_BLOCK_SIG_TEST
   }
 })
 
@@ -891,6 +892,51 @@ test("上游响应头 marvis-actual-model 透出为 x-marvis-actual-model（实�
     assert.equal(res.headers.get("x-marvis-actual-model"), "deepseek-v4.1-flash-official")
     const out = await res.json()
     assert.equal(out.choices[0].message.content, "pong")
+  } finally {
+    s.restore()
+  }
+})
+
+// ─────────────────────────────────────────────────────────────
+// issue #32：403 的错误信息要能定位（上游原文 + 兜底状态），并且同签名 60s 短路
+// ─────────────────────────────────────────────────────────────
+
+test("403 content_filtered 的错误里带上游原文与兜底状态", async () => {
+  const s = stubFetch(() => upstreamError(403, { code: 4100406, msg: "非法请求" }))
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017", false)
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 403)
+    const payload = await res.json()
+    assert.match(payload.error.message, /上游原文/)
+    assert.match(payload.error.message, /兜底：not_applicable/)
+  } finally {
+    s.restore()
+  }
+})
+
+test("403 同签名第二次直接短路（不再打上游）", async () => {
+  process.env.MARVIS_BLOCK_SIG_TEST = "1"
+  const uniq = "same-bytes-" + Date.now()
+  const s = stubFetch(() => upstreamError(403, { code: 4100406, msg: "非法请求" }))
+  try {
+    const describe = await loaderOf()
+    const mk = () => ({
+      url: CHAT_URL,
+      init: {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "DeepSeek-V4.1flash-1017", messages: [{ role: "user", content: uniq }] }),
+      },
+    })
+    const first = await describe.fetch(mk().url, mk().init)
+    assert.equal(first.status, 403)
+    const before = s.calls.length
+    const second = await describe.fetch(mk().url, mk().init)
+    assert.equal(second.status, 403)
+    const payload = await second.json()
+    assert.match(payload.error.message, /本地短路/)
+    assert.equal(s.calls.length, before, "第二次不应再打上游")
   } finally {
     s.restore()
   }

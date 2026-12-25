@@ -7,6 +7,7 @@
 
 输出三个地方：
     stats/history.json   每日一条记录（同一天重复跑会覆盖当天那条）
+    stats/summary.json   当前合计（给 shields 动态徽章用）
     stats/README.md      给人看的表格（最近 30 天 + 当前各版本）
     README.md            更新 <!-- stats-chart:start --> ... <!-- stats-chart:end --> 之间的折线图
 
@@ -29,6 +30,7 @@ REPO = os.environ.get("GITHUB_REPOSITORY") or "try2223/magpie-marvis-2api"
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 STATS = os.path.join(ROOT, "stats")
 HISTORY = os.path.join(STATS, "history.json")
+SUMMARY = os.path.join(STATS, "summary.json")
 PAGE = os.path.join(STATS, "README.md")
 README = os.path.join(ROOT, "README.md")
 CHART_START = "<!-- stats-chart:start -->"
@@ -288,7 +290,27 @@ def main():
         fh.write("\n")
     with open(PAGE, "w", encoding="utf-8") as fh:
         fh.write(render(hist, snap))
-    update_readme(hist)
+    with open(SUMMARY, "w", encoding="utf-8") as fh:
+        json.dump(
+            {
+                "total": snap["total"],
+                "packages": snap["packages"],
+                "scripts": snap["scripts"],
+                "checksums": snap["checksums"],
+                "assets": snap["assets"],
+                "stars": snap.get("stars"),
+                "forks": snap.get("forks"),
+                "open_issues": snap.get("open_issues"),
+                "updated": hist["updated"],
+            },
+            fh,
+            ensure_ascii=False,
+            indent=2,
+            sort_keys=True,
+        )
+        fh.write("\n")
+    if "--no-readme" not in sys.argv:
+        update_readme(hist)
     print("总下载 %d（安装包 %d + 脚本 %d + 校验 %d + 其他 %d），%d 个版本，已写入 stats/"
           % (snap["total"], snap["packages"], snap["scripts"], snap["checksums"], snap["others"],
              len(snap["versions"])))
