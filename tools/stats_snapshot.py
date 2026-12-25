@@ -331,8 +331,9 @@ def render_chart_png(hist, path, snap=None):
         ax.set_xlabel("downloads", fontsize=8)
         total = (snap or {}).get("total")
         if total:
-            ax.annotate("total {:,}".format(total), xy=(1, 0), xycoords="axes fraction",
-                        xytext=(-4, -12), textcoords="offset points", ha="right", fontsize=7, color="#64748b")
+            ax.annotate("total {:,}".format(total), xy=(1, 1), xycoords="axes fraction",
+                        xytext=(0, 6), textcoords="offset points", ha="right", va="bottom",
+                        fontsize=7, color="#64748b")
 
     ax.grid(axis="x" if len(days) < 3 else "y", alpha=0.25, linewidth=0.6)
     for side in ("top", "right"):
