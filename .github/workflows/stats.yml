@@ -40,12 +40,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: 抓快照（只写 stats/，不动 README）
+      - name: 装画图依赖
+        run: python3 -m pip install --quiet matplotlib
+
+      - name: 抓快照 + 生成折线图（只写 stats/，不动 README）
         run: |
           mkdir -p out/stats
           cd src
-          GITHUB_REPOSITORY="${GITHUB_REPOSITORY}" python3 tools/stats_snapshot.py --no-readme
+          GITHUB_REPOSITORY="${GITHUB_REPOSITORY}" python3 tools/stats_snapshot.py --no-readme --chart-out stats/chart.png
           cp -f stats/history.json stats/summary.json stats/README.md ../out/stats/
+          [ -f stats/chart.png ] && cp -f stats/chart.png ../out/stats/ || echo "没有 chart.png，跳过"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 

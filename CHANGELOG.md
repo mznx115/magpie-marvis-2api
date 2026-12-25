@@ -1,5 +1,14 @@
 # 更新记录
 
+## 0.5.4 — 2026-12-25
+
+### 恢复 README 的下载量折线图（不往 main 提交）
+
+- `tools/stats_snapshot.py` 新增 `--chart-out <png>`：用 matplotlib 画「每日累计下载」折线图
+- `stats.yml` 安装 matplotlib，把 `chart.png` 一起写进 **`stats` 分支**
+- README 用 `<img src="https://raw.githubusercontent.com/.../stats/stats/chart.png">` 直接引用 —— 图每天更新，主分支零提交
+- 徽章（总下载 / 安装包 / Star）保留
+
 ## 0.5.3 — 2026-12-25
 
 ### 修：插件升级后打开页面偶发「127.0.0.1 拒绝连接」

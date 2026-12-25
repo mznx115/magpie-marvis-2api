@@ -16,12 +16,14 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 ## 下载统计
 
+<img src="https://raw.githubusercontent.com/try2223/magpie-marvis-2api/stats/stats/chart.png" alt="每日累计下载" width="760">
+
 [![总下载](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftry2223%2Fmagpie-marvis-2api%2Fstats%2Fstats%2Fsummary.json&query=total&label=%E4%B8%8B%E8%BD%BD&suffix=%20%E6%AC%A1&color=blue)](https://github.com/try2223/magpie-marvis-2api/blob/stats/stats/README.md)
 [![安装包](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftry2223%2Fmagpie-marvis-2api%2Fstats%2Fstats%2Fsummary.json&query=packages&label=%E5%AE%89%E8%A3%85%E5%8C%85&color=success)](https://github.com/try2223/magpie-marvis-2api/blob/stats/stats/README.md)
 [![Star](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftry2223%2Fmagpie-marvis-2api%2Fstats%2Fstats%2Fsummary.json&query=stars&label=Star&color=yellow)](https://github.com/try2223/magpie-marvis-2api/stargazers)
 
-每日增量、各版本明细与折线图在 [`stats` 分支](./../../tree/stats/stats)（每天 09:20 由
-[stats 工作流](./.github/workflows/stats.yml) 更新；**快照只写 stats 分支，不往 main 提交**，避免给你弹插件更新）。
+每日增量与各版本明细见 [`stats` 分支](./../../tree/stats/stats)。图表每天 09:20 由
+[stats 工作流](./.github/workflows/stats.yml) 重新生成到 `stats` 分支（**主分支不再每天提交**，不会给你弹插件更新）。
 
 ## 文档地图
 

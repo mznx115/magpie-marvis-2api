@@ -8,6 +8,7 @@
 输出三个地方：
     stats/history.json   每日一条记录（同一天重复跑会覆盖当天那条）
     stats/summary.json   当前合计（给 shields 动态徽章用）
+    stats/chart.png      --chart-out 指定时生成的折线图（README 直接引用）
     stats/README.md      给人看的表格（最近 30 天 + 当前各版本）
     README.md            更新 <!-- stats-chart:start --> ... <!-- stats-chart:end --> 之间的折线图
 
@@ -281,6 +282,45 @@ def update_readme(hist):
             fh.write(new)
 
 
+
+def render_chart_png(hist, path):
+    """把"每日累计下载"画成 PNG，供 README 直接引用（放在 stats 分支，主分支不用改）。"""
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+    except Exception as exc:  # 没装 matplotlib 就跳过
+        print("跳过 chart.png：%s" % exc, file=sys.stderr)
+        return False
+    days = [d for d in hist.get("days", []) if d.get("date")]
+    if len(days) < 2:
+        # 只有一个点时画"当前合计"的柱，避免空白图
+        if not days:
+            return False
+    xs = [d["date"] for d in days]
+    ys = [d.get("total") or 0 for d in days]
+    fig, ax = plt.subplots(figsize=(9, 3.2), dpi=140)
+    if len(xs) >= 2:
+        ax.plot(xs, ys, marker="o", linewidth=2, color="#2563eb")
+        ax.fill_between(range(len(xs)), ys, min(ys) * 0.98 if min(ys) else 0, alpha=0.12, color="#2563eb")
+        ax.set_xticks(range(len(xs)))
+        ax.set_xticklabels([x[5:] for x in xs], rotation=45, ha="right", fontsize=8)
+    else:
+        ax.bar(xs, ys, color="#2563eb")
+    for i, y in enumerate(ys):
+        ax.annotate("{:,}".format(y), (i, y), textcoords="offset points", xytext=(0, 6),
+                    ha="center", fontsize=7, color="#334155")
+    ax.set_title("Marvis plugin — cumulative release downloads", fontsize=10)
+    ax.set_ylabel("downloads", fontsize=8)
+    ax.grid(axis="y", alpha=0.25, linewidth=0.6)
+    for side in ("top", "right"):
+        ax.spines[side].set_visible(False)
+    fig.tight_layout()
+    fig.savefig(path, format="png")
+    plt.close(fig)
+    return True
+
+
 def main():
     snap = collect()
     hist = save_history(load_history(), snap, today())
@@ -309,6 +349,12 @@ def main():
             sort_keys=True,
         )
         fh.write("\n")
+    chart_out = None
+    for i, a in enumerate(sys.argv):
+        if a == "--chart-out" and i + 1 < len(sys.argv):
+            chart_out = sys.argv[i + 1]
+    if chart_out:
+        render_chart_png(hist, chart_out)
     if "--no-readme" not in sys.argv:
         update_readme(hist)
     print("总下载 %d（安装包 %d + 脚本 %d + 校验 %d + 其他 %d），%d 个版本，已写入 stats/"
