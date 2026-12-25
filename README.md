@@ -44,6 +44,8 @@ OpenCode —— 不用 API key，用你的 **QQ 或微信** 登录。
 
 **只是想用的话，读完 DEPLOY-WITH-AI.md 就够了**，其它是给改代码的人看的。
 
+💬 讨论 / 反馈：[Telegram 群组 t.me/marvis2api](https://t.me/marvis2api)
+
 ## 快速开始
 
 前提：**magpie 已经装好**。四步，完整版见 [docs/install.md](./docs/install.md)。
@@ -256,7 +258,15 @@ GET  http://127.0.0.1:3439/health →  {"ok":true,"backend":"node"}
 - 它一旦被上游风控（同样是 4100404），就重新用脚本取一枚（或换台机器取）。
 - 这个页面写的是 `<magpie 配置目录>/marvis-qimei36.json`（0600）。
 
-### 备用方案：每个请求申请一枚新 qimei36（0.4.4 起，输入框留空时默认）
+### 备用方案：每个请求申请一枚新 qimei36（**不推荐**）
+
+> ⚠ **不推荐**。留空输入框、或打开插件开关「每请求新 QIMEI36（备用）」，每个请求都会申请一枚新设备指纹。
+> 这种做法**可能会**触发上游风控（4100404），反复触发有被判定为异常行为、进而**账号被封禁**的风险。
+> **未进行实测，请自行判断。**
+> 推荐用官方客户端那一枚（或用 `scripts/get-official-qimei.ps1` 从本机读出来），按账号保存。
+> 自行选择该模式产生的任何后果（含账号被风控 / 封禁）由使用者自行承担，**与本插件作者无关**。
+>
+> 💬 欢迎加入讨论：[Telegram 群组 t.me/marvis2api](https://t.me/marvis2api)
 
 每次请求 → 随机 MAC → 向 qimei 服务申请 qimei36 → 按本次 bus_info 现签 uskey；
 `qimei36` 与 uskey 必须同源（同一台设备），否则上游判 403。

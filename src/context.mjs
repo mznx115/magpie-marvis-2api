@@ -206,10 +206,10 @@ export const PLUGIN_OPTIONS = Object.freeze([
   }),
   Object.freeze({
     key: "qimei_fresh",
-    label: "Request a new QIMEI36 for every request (fallback)",
+    label: "New QIMEI36 per request (fallback · not advised)",
     labels: {
-      zh: "每请求新 QIMEI36（备用）",
-      "zh-TW": "每請求新 QIMEI36（備用）",
+      zh: "每请求新 QIMEI36（备用·不建议开启）",
+      "zh-TW": "每請求新 QIMEI36（備用·不建議開啟）",
     },
     default: false,
     placement: "top",
