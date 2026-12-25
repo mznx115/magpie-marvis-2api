@@ -315,19 +315,28 @@ def render_chart_png(hist, path, snap=None):
         ax.set_title("Marvis plugin — cumulative release downloads", fontsize=10)
         ax.set_ylabel("downloads", fontsize=8)
     else:
-        top = sorted(versions.items(), key=lambda kv: -(kv[1].get("total") or 0))[:10]
-        if not top:
+        # 取「最近发布」的 12 个版本（releases 接口本身按新→旧返回，dict 保持插入顺序），
+        # 而不是按下载量取 top —— 否则刚发的版本永远是 0，图上就看不到最新版了。
+        def vkey(tag):
+            import re as _re
+            nums = [int(x) for x in _re.findall(r"\d+", str(tag))][:4]
+            while len(nums) < 4:
+                nums.append(0)
+            return tuple(nums)
+
+        recent = sorted(versions.items(), key=lambda kv: vkey(kv[0]), reverse=True)[:12]
+        if not recent:
             plt.close(fig)
             return False
-        labels = [t for t, _ in top][::-1]
-        values = [(v.get("total") or 0) for _, v in top][::-1]
+        labels = [t for t, _ in recent][::-1]
+        values = [(v.get("total") or 0) for _, v in recent][::-1]
         bars = ax.barh(range(len(labels)), values, color="#2563eb", height=0.62)
         ax.set_yticks(range(len(labels)))
         ax.set_yticklabels(["v" + l.lstrip("v") for l in labels], fontsize=8)
         for b, v in zip(bars, values):
             ax.annotate("{:,}".format(v), (b.get_width(), b.get_y() + b.get_height() / 2),
                         textcoords="offset points", xytext=(4, 0), va="center", fontsize=7, color="#334155")
-        ax.set_title("Marvis plugin — downloads by version (top 10)", fontsize=10)
+        ax.set_title("Marvis plugin — downloads, latest 12 releases", fontsize=10)
         ax.set_xlabel("downloads", fontsize=8)
         total = (snap or {}).get("total")
         if total:
