@@ -271,6 +271,37 @@ export const KNOWN_WIRE_MODELS = Object.freeze(
   Array.from(new Set(["default", "hy3", ...Object.values(SERVED_BY_SLOT)].filter(Boolean))),
 )
 
+/**
+ * 上游对同一模型会按后端节点返回不同尾缀（official / external / h20 / volcengine …）。
+ * 同一个「家族」内的名字是同一个模型跑在不同集群上，不能当成"换了模型"。
+ *
+ * 例：`deepseek-v4.1-flash-official` / `deepseek-v4.1-flash-external` / `deepseek-v4.1-flash-h20`
+ *     → 家族名都是 `deepseek-v4.1-flash`。
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+export const MODEL_FAMILY_SUFFIX =
+  /-(official|external|h20|volcengine|internal|preview|1017|261017|20251017)$/i
+
+export function modelFamily(name) {
+  const raw = String(name ?? "").toLowerCase()
+  const strict = raw.replace(MODEL_FAMILY_SUFFIX, "")
+  if (KNOWN_MODEL_FAMILIES.has(strict)) return strict
+  // 上游新增了没见过的节点尾缀（如 -h200）：只要去掉最后一段后是已知家族，也算同族，
+  // 这样新节点不会被误判成「换了模型」。
+  const loose = strict.replace(/-[a-z0-9]+$/i, "")
+  if (loose !== strict && KNOWN_MODEL_FAMILIES.has(loose)) return loose
+  return strict
+}
+
+/** 两个名字是不是同一家族的同一个模型（允许 official/external/h20 之类尾缀差异） */
+export function sameModelFamily(a, b) {
+  const fa = modelFamily(a)
+  const fb = modelFamily(b)
+  return !!fa && fa === fb
+}
+
 export function expectedServedModel(slot) {
   return SERVED_BY_SLOT[slot] ?? slot
 }
@@ -333,6 +364,18 @@ export const SLOT_BY_DISPLAY = Object.freeze(
  * @param {unknown} model
  * @returns {string}
  */
+/** 已知的“模型家族名”集合（由槽位/展示名去掉已知节点尾缀得到） */
+export const KNOWN_MODEL_FAMILIES = new Set(
+  [
+    ...Object.keys(DISPLAY_BY_SLOT),
+    ...Object.values(DISPLAY_BY_SLOT),
+    ...Object.values(SERVED_BY_SLOT),
+  ]
+    .filter(Boolean)
+    .map((n) => String(n).replace(MODEL_FAMILY_SUFFIX, "").toLowerCase())
+    .filter(Boolean),
+)
+
 export function canonicalModelId(model) {
   const id = String(model ?? "")
   return MODEL_ALIASES[id] ?? LEGACY_DISPLAY_ALIASES[id] ?? SLOT_BY_DISPLAY[id] ?? id

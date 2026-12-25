@@ -14,11 +14,12 @@
 //   POST /api/qimei     {"qimei36":"<36 hex | 空串>"} → 保存 / 清空
 
 import http from "node:http"
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs"
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import { fixedQimei36, readSavedQimei36, writeSavedQimei36, readAccountQimei36, writeAccountQimei36, configDir, freshDevicePair } from "../marvis/fingerprint.mjs"
-import { BASE } from "../context.mjs"
-import { businessHeaders } from "../marvis/protocol.mjs"
+import { BASE, DISPLAY_BY_SLOT, expectedServedModel, sameModelFamily, canonicalModelId } from "../context.mjs"
+import { businessHeaders, llmHeaders } from "../marvis/protocol.mjs"
+import { mintUskey } from "../marvis/local-uskey.mjs"
 import { nextResetAt } from "../hooks/usage.mjs"
 import { join } from "node:path"
 
@@ -287,6 +288,118 @@ async function walletOfCached(acct) {
   return { ...value, at: Date.now() }
 }
 
+
+// ── 后端模型（实测）────────────────────────────────────────────────
+// 每 6 小时（或页面点刷新时）用一枚最小请求问上游「这个槽位实际落在哪个模型」，
+// 结果缓存进 marvis-served.json 并在页面显示。原来靠 systemd timer 改源码 + 重启 magpie，
+// 现在不需要：同家族尾缀差异（official/external/h20）本来就不是换模型。
+const SERVED_TTL_MS = 6 * 60 * 60 * 1000
+let servedCache = null
+let servedProbing = null
+
+const servedFile = () => join(configDir(), "marvis-served.json")
+
+function readServedCache() {
+  if (servedCache) return servedCache
+  const d = readJsonSafe(servedFile())
+  if (d && typeof d === "object" && d.map) servedCache = d
+  return servedCache
+}
+
+function defaultSlots() {
+  return Object.keys(DISPLAY_BY_SLOT).filter((slot) => /deepseek/i.test(DISPLAY_BY_SLOT[slot] || slot))
+}
+
+/** 全部槽位（"显示全部/彻底探测"时用），最多 40 个 */
+function allSlots() {
+  return Object.keys(DISPLAY_BY_SLOT).slice(0, 40)
+}
+
+async function probeOneSlot(acct, slot) {
+  const model = expectedServedModel(slot)
+  const hex = Math.random().toString(16).slice(2, 18)
+  const meta = { scene: "agent_chat", agentTag: "main", conversationId: "conv_" + hex, responseId: "resp_" + hex, model }
+  const headers = await llmHeaders(acct, meta)
+  const ext = JSON.parse(headers["Ual-Access-MarvisExt"])
+  const bus = `marvisAgentTag=main&marvisConversationID=${meta.conversationId}&marvisResponseID=${meta.responseId}&marvisScene=agent_chat&model=${model}&nonce=${ext.nonce}&originOpenID=${acct.openid}`
+  const fixed = fixedQimei36(acct.openid)
+  if (fixed) {
+    ext.qimei36 = fixed
+    ext.uskey = mintUskey(fixed, bus)
+  } else {
+    const fresh = await freshDevicePair(bus)
+    ext.qimei36 = fresh.qimei36
+    ext.uskey = fresh.uskey
+  }
+  headers["Ual-Access-MarvisExt"] = JSON.stringify(ext)
+  const r = await fetch(`${BASE}/v1/chat/completions`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ model, messages: [{ role: "user", content: "只回复:ok" }], max_tokens: 8, stream: false }),
+    signal: AbortSignal.timeout(45_000),
+  })
+  const text = await r.text()
+  let body = {}
+  try { body = JSON.parse(text) } catch { /* 非 JSON */ }
+  const served = String(r.headers.get("marvis-actual-model") || body?.model || "").trim()
+  return { status: r.status, served }
+}
+
+async function probeServed(opts = {}) {
+  const list = (opts.slots && opts.slots.length ? opts.slots : defaultSlots()).slice(0, 40)
+  const auth = readJsonSafe(join(configDir(), "plugin-auth.json")) || {}
+  const entries = Object.entries(auth).filter(([k]) => k.startsWith("marvis"))
+  if (!entries.length) throw new Error("没有可用的 marvis 账号")
+  const [key, ent] = entries[0]
+  const meta0 = ent.metadata || {}
+  const acct = {
+    openid: String(meta0.openid || ""),
+    accessToken: String(ent.access || ""),
+    guid: String(meta0.guid || ""),
+    loginType: String(meta0.loginType || "1"),
+  }
+  const map = {}
+  for (const slot of list) {
+    try {
+      const r = await probeOneSlot(acct, slot)
+      const expected = expectedServedModel(slot)
+      const served = r.served || ""
+      // exact = 上游原样回同一个名字；family = 同家族不同节点（official/external/h20…）；diff = 真换了模型
+      const kind = !served ? "none" : served === expected ? "exact" : sameModelFamily(served, expected) ? "family" : "diff"
+      map[slot] = { served, status: r.status, expected, kind, same: kind === "exact" || kind === "family" }
+    } catch (e) {
+      map[slot] = { served: "", status: 0, error: String(e?.message ?? e).slice(0, 120), same: false }
+    }
+  }
+  const out = { at: new Date().toISOString(), account: ent.accountId || key, map }
+  servedCache = out
+  try { writeFileSync(servedFile(), JSON.stringify(out, null, 2)) } catch {}
+  return out
+}
+
+function servedPayload(refresh, all) {
+  const cache = readServedCache()
+  const stale = !cache || !cache.at || Date.now() - Date.parse(cache.at) > SERVED_TTL_MS
+  if ((refresh || stale) && !servedProbing) {
+    servedProbing = probeServed({ slots: all ? allSlots() : defaultSlots() })
+      .catch(() => {})
+      .finally(() => { servedProbing = null })
+  }
+  const rows = Object.keys(DISPLAY_BY_SLOT).map((slot) => {
+    const rec = cache && cache.map ? cache.map[slot] : null
+    return {
+      slot,
+      display: DISPLAY_BY_SLOT[slot] || slot,
+      expected: expectedServedModel(slot),
+      served: rec?.served || "",
+      kind: rec?.kind || null,
+      same: rec && typeof rec.same === "boolean" ? rec.same : null,
+      probed: !!rec,
+    }
+  })
+  return { at: cache?.at || null, account: cache?.account || null, probing: !!servedProbing, stale, rows }
+}
+
 /** 账号列表 + 额度（magpie 的 plugin-auth.json / logins.json + 上游钱包） */
 async function accountsPayload() {
   const auth = readJsonSafe(join(configDir(), "plugin-auth.json")) || {}
@@ -520,6 +633,18 @@ async function handle(req, res) {
     return
   }
 
+  // GET /api/served[?refresh=1] —— 前端显示名 → 后端实际模型名（缓存 6 小时）
+  if (req.method === "GET" && path === "/api/served") {
+    try {
+      const refresh = /[?&]refresh=1/.test(url)
+      const all = /[?&]all=1/.test(url)
+      sendJson(res, 200, servedPayload(refresh, all))
+    } catch (e) {
+      sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
+    }
+    return
+  }
+
   if (req.method === "GET" && path === "/api/accounts") {
     try {
       sendJson(res, 200, await accountsPayload())
@@ -574,5 +699,14 @@ export function startQimeiService(opts = {}) {
   })
   listen()
   g.__marvisQimeiService = srv
+  // 每 6 小时后台自动探一次（服务起来了就一直在跑）；定时器 unref，不影响进程退出
+  try {
+    const t = setInterval(() => {
+      servedProbing = probeServed({ slots: defaultSlots() })
+        .catch(() => {})
+        .finally(() => { servedProbing = null })
+    }, SERVED_TTL_MS)
+    if (typeof t.unref === "function") t.unref()
+  } catch { /* 起不来就在页面刷新时惰性探测 */ }
   return srv
 }

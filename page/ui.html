@@ -46,6 +46,20 @@
   .summary .item b { font-size: 17px; color: #0f172a; font-weight: 700; font-variant-numeric: tabular-nums; }
 
   /* 账号卡片 */
+  .sec-tools { display:flex; align-items:center; gap:10px; }
+  .mini-chk { font-size:12.5px; color:#475569; display:flex; align-items:center; gap:4px; }
+  .srv-row { display:grid; grid-template-columns: 1fr auto 1fr; gap:10px; align-items:center;
+             padding:8px 0; border-bottom:1px solid rgba(15,23,42,.06); font-size:13px; }
+  .srv-row:last-child { border-bottom:0; }
+  .srv-name { color:#0f172a; font-weight:600; }
+  .srv-arrow { color:#94a3b8; }
+  .srv-served { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:#334155; word-break:break-all; }
+  .srv-hint { margin-left:6px; font-size:11.5px; color:#64748b; background:rgba(100,116,139,.10);
+              padding:1px 6px; border-radius:999px; font-family:-apple-system, system-ui, sans-serif; }
+  .srv-tag { margin-left:8px; font-size:11.5px; padding:1px 7px; border-radius:999px; }
+  .srv-same { background:rgba(16,185,129,.12); color:#047857; }
+  .srv-diff { background:rgba(220,38,38,.12); color:#b91c1c; }
+  .srv-none { background:rgba(100,116,139,.12); color:#475569; }
   .accts { display: grid; gap: 12px; }
   .acct { padding: 16px 18px; }
   .acct-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -156,6 +170,26 @@
       <div class="item">总可用 <b>—</b></div>
     </div>
     <div class="accts" id="accounts"><div class="glass card muted">加载中…</div></div>
+  </section>
+
+  <section id="served-sec">
+    <div class="sec-head">
+      <div class="sec-title">后端模型（实测）</div>
+      <div class="sec-tools">
+        <button id="servedRefresh" class="ghost mini">立即探测</button>
+        <label class="mini-chk"><input type="checkbox" id="servedAll"> 显示全部（含无权限）</label>
+        <span class="hint" id="servedAt"></span>
+      </div>
+    </div>
+    <div class="glass card">
+      <div class="hint" style="margin:0 0 6px">上游对同一个模型会按后端节点返回不同名字，这些是同一份模型跑在不同集群：
+        <code>official</code> 官方通道 · <code>external</code> 外部/外网通道 · <code>h20</code> H20 机器 · <code>volcengine</code> 火山引擎节点。
+        同族只代表落在别的节点，不是换了模型。<br>
+        DeepSeek 家族：<b>节点1</b> = 与槽位同名（同一节点）、<b>节点2</b> = 同族但落在别的节点（如 official→external）；
+        其它模型仍写「一致 / 同族」。探不到的标「免费号无权限」，默认收起，勾「显示全部」才出现。
+        每 6 小时自动探测一次，也可以点「立即探测」。</div>
+      <div id="served"></div>
+    </div>
   </section>
 
   <section>
@@ -618,6 +652,90 @@ $("qread").onclick = async () => {
   }
 }
 
+
+// ── 后端模型（实测）────────────────────────────────────────────
+let servedRows = []
+let servedPoll = null
+
+async function loadServed(refresh) {
+  const all = $("servedAll") && $("servedAll").checked
+  const q = refresh ? ("?refresh=1" + (all ? "&all=1" : "")) : ""
+  try {
+    const r = await fetch("api/served" + q, { cache: "no-store" })
+    const d = await r.json()
+    servedRows = d.rows || []
+    renderServed(d)
+    // 探测是后台跑的：还在探就 2 秒后再问一次，直到 probing 变 false（最多轮 90 次 = 3 分钟）
+    if (servedPoll) { clearTimeout(servedPoll); servedPoll = null }
+    if (d.probing) {
+      servedPoll = setTimeout(() => { servedPoll = null; loadServed(false) }, 2000)
+    }
+  } catch (e) {
+    $("served").innerHTML = '<div class="err">读取失败：' + esc(e) + '</div>'
+  }
+}
+
+// 「一致 / 同族」的展示口径：
+//   DeepSeek 家族 → 节点1（与槽位同名）/ 节点2（同族、别的节点）
+//   其它模型     → 一致 / 同族·别的节点
+//   探不到        → 免费号无权限
+function kindTag(r) {
+  if (!r.probed) return '<span class="srv-tag srv-none">未探测</span>'
+  if (!r.served) return '<span class="srv-tag srv-none">免费号无权限</span>'
+  const isDeepSeek = /deepseek/i.test(r.display || "") || /deepseek/i.test(r.expected || "")
+  if (r.kind === "exact") return '<span class="srv-tag srv-same">' + (isDeepSeek ? "节点1" : "一致") + '</span>'
+  if (r.kind === "family") return '<span class="srv-tag srv-same">' + (isDeepSeek ? "节点2" : "同族·别的节点") + '</span>'
+  if (r.kind === "diff") return '<span class="srv-tag srv-diff">不同模型</span>'
+  return ""
+}
+
+// 后端节点后缀 → 中文备注（同一模型的不用集群）
+const NODE_HINTS = [
+  ["official", "官方通道"],
+  ["external", "外部通道"],
+  ["h20", "H20 机器"],
+  ["volcengine", "火山引擎节点"],
+  ["internal", "内部通道"],
+  ["preview", "预览通道"],
+]
+function nodeHint(served, expected) {
+  const name = String(served || "")
+  if (!name) return ""
+  for (const [suffix, label] of NODE_HINTS) {
+    if (name.endsWith("-" + suffix)) return '<span class="srv-hint">' + label + '</span>'
+  }
+  // 只有「同族但不同名」才谈节点尾缀；名字本身就是模型名（hy4-flash / HY-Vision-2.0-instruct）不标
+  if (String(name) === String(expected || "")) return ""
+  const m = /-([a-z0-9]{2,12})$/i.exec(name)
+  if (m && !/^\d{4}$/.test(m[1])) return '<span class="srv-hint">未知后缀（可能是新节点）</span>'
+  return ""
+}
+
+function renderServed(d) {
+  const all = $("servedAll") && $("servedAll").checked
+  // 默认只列「探测到实际模型」的；探不到的（免费号无权限）收进「显示全部」
+  const rows = servedRows.filter((r) => (all ? true : !!r.served))
+  const at = d && d.at ? new Date(d.at) : null
+  let when = at ? "探测于 " + String(at.getHours()).padStart(2, "0") + ":" + String(at.getMinutes()).padStart(2, "0") : "还没探测过"
+  if (d && d.probing) when += " · 正在探测…"
+  $("servedAt").textContent = when
+  if (!rows.length) { $("served").innerHTML = '<div class="muted">暂无数据</div>'; return }
+  $("served").innerHTML = rows.map((r) => {
+    const served = r.served || (r.probed ? "（未取到）" : "—")
+    const tag = kindTag(r)
+    return '<div class="srv-row"><span class="srv-name">' + esc(r.display) + '</span>' +
+           '<span class="srv-arrow">→</span>' +
+           '<span class="srv-served">' + esc(served) + (r.kind === "family" ? nodeHint(r.served, r.expected) : "") + tag + '</span></div>'
+  }).join("")
+}
+
+$("servedRefresh").onclick = () => loadServed(true)
+
+$("servedAll").onchange = () => {
+  renderServed({ at: servedRows.length ? new Date().toISOString() : null, probing: false })
+  if ($("servedAll").checked) loadServed(true)   // 勾「显示全部」时顺手把其余模型也探一遍
+}
+
 let loadingAccounts = false
 async function loadAccounts() {
   if (loadingAccounts) return
@@ -638,6 +756,7 @@ async function loadAccounts() {
 
 loadQimei()
 loadAccounts()
+loadServed(false)
 
 // 自动刷新：页面开着时每 10 秒拉一次账号/额度/今日统计（quota 与 200/429 次数会变）
 // 自动刷新：**页面可见且停留在这一页**时每 1 秒刷一次（额度/请求次数来自本地 usage.jsonl，很快；

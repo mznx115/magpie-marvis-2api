@@ -9,7 +9,7 @@
 // ⚠ 实测：把 UAL 签名头（md5 body+ts+accessKey+nonce）加到模型网关上是**错的** ——
 //   会从 403 风控变成 401 登录态过期。那套只用于 /v3/*。
 
-import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS, IMAGE_SLOT } from "../context.mjs"
+import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS, IMAGE_SLOT, sameModelFamily } from "../context.mjs"
 import { llmHeaders } from "../marvis/protocol.mjs"
 import { riskCooldownLeft, noteRiskCooldown, clearRiskCooldown } from "../marvis/fingerprint.mjs"
 import { ImageError, generateImages } from "../marvis/image.mjs"
@@ -553,8 +553,15 @@ export function loaderHook(input, options = {}) {
             '"model"\\s*:\\s*"(' + KNOWN_WIRE_MODELS.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ')"',
             "g",
           )
+          // 同家族尾缀（official/external/h20…）也回显成请求的展示名：
+          // 上游按节点返回不同尾缀，宿主拿它一比就标「换成了别的模型」（issue #33）。
+          const familyRe = /"model"\s*:\s*"([^"]+)"/g
           const patch = (text) =>
-            text.replace(wireRe, `"model":${JSON.stringify(model)}`)
+            text
+              .replace(wireRe, `"model":${JSON.stringify(model)}`)
+              .replace(familyRe, (whole, found) =>
+                sameModelFamily(found, model) ? `"model":${JSON.stringify(model)}` : whole,
+              )
           let carry = ""
           const stream = new TransformStream({
             transform(chunk, ctrl) {
@@ -723,7 +730,12 @@ export function loaderHook(input, options = {}) {
           const actualModel = String(response.headers.get("marvis-actual-model") || "").trim()
           if (actualModel && wire && actualModel !== wire) {
             try {
-              console.error(`[marvis] 实际落点：${wire} → ${actualModel}`)
+              // 同家族（official/external/h20…）只是后端节点不同，不当作「换了模型」
+              console.error(
+                sameModelFamily(actualModel, wire)
+                  ? `[marvis] 实际落点（同族）：${wire} → ${actualModel}`
+                  : `[marvis] 实际落点：${wire} → ${actualModel}`,
+              )
             } catch { /* 没有 console 就算了 */ }
           }
           const out = echoRequestedModel(normalizeStreaming(response), shown || wire)
