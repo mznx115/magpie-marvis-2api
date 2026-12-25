@@ -283,8 +283,12 @@ def update_readme(hist):
 
 
 
-def render_chart_png(hist, path):
-    """把"每日累计下载"画成 PNG，供 README 直接引用（放在 stats 分支，主分支不用改）。"""
+def render_chart_png(hist, path, snap=None):
+    """画下载量图，供 README 引用（放在 stats 分支，主分支不用改）。
+
+    历史不足 3 天时（只有今天一条）不画"一条线/一整块柱子"，改画**各版本累计下载 Top 10**，
+    信息量更大也不难看；攒够 3 天后自动切回每日累计折线。
+    """
     try:
         import matplotlib
         matplotlib.use("Agg")
@@ -292,34 +296,50 @@ def render_chart_png(hist, path):
     except Exception as exc:  # 没装 matplotlib 就跳过
         print("跳过 chart.png：%s" % exc, file=sys.stderr)
         return False
+
     days = [d for d in hist.get("days", []) if d.get("date")]
-    if len(days) < 2:
-        # 只有一个点时画"当前合计"的柱，避免空白图
-        if not days:
-            return False
-    xs = [d["date"] for d in days]
-    ys = [d.get("total") or 0 for d in days]
-    fig, ax = plt.subplots(figsize=(9, 3.2), dpi=140)
-    if len(xs) >= 2:
-        ax.plot(xs, ys, marker="o", linewidth=2, color="#2563eb")
+    versions = (snap or {}).get("versions") or {}
+    fig, ax = plt.subplots(figsize=(9, 3.4), dpi=140)
+
+    if len(days) >= 3:
+        xs = [d["date"] for d in days]
+        ys = [d.get("total") or 0 for d in days]
+        ax.plot(range(len(xs)), ys, marker="o", linewidth=2, color="#2563eb")
         ax.fill_between(range(len(xs)), ys, min(ys) * 0.98 if min(ys) else 0, alpha=0.12, color="#2563eb")
         ax.set_xticks(range(len(xs)))
         ax.set_xticklabels([x[5:] for x in xs], rotation=45, ha="right", fontsize=8)
+        for i, y in enumerate(ys):
+            ax.annotate("{:,}".format(y), (i, y), textcoords="offset points", xytext=(0, 6),
+                        ha="center", fontsize=7, color="#334155")
+        ax.set_title("Marvis plugin — cumulative release downloads", fontsize=10)
+        ax.set_ylabel("downloads", fontsize=8)
     else:
-        ax.bar(xs, ys, color="#2563eb")
-    for i, y in enumerate(ys):
-        ax.annotate("{:,}".format(y), (i, y), textcoords="offset points", xytext=(0, 6),
-                    ha="center", fontsize=7, color="#334155")
-    ax.set_title("Marvis plugin — cumulative release downloads", fontsize=10)
-    ax.set_ylabel("downloads", fontsize=8)
-    ax.grid(axis="y", alpha=0.25, linewidth=0.6)
+        top = sorted(versions.items(), key=lambda kv: -(kv[1].get("total") or 0))[:10]
+        if not top:
+            plt.close(fig)
+            return False
+        labels = [t for t, _ in top][::-1]
+        values = [(v.get("total") or 0) for _, v in top][::-1]
+        bars = ax.barh(range(len(labels)), values, color="#2563eb", height=0.62)
+        ax.set_yticks(range(len(labels)))
+        ax.set_yticklabels(["v" + l.lstrip("v") for l in labels], fontsize=8)
+        for b, v in zip(bars, values):
+            ax.annotate("{:,}".format(v), (b.get_width(), b.get_y() + b.get_height() / 2),
+                        textcoords="offset points", xytext=(4, 0), va="center", fontsize=7, color="#334155")
+        ax.set_title("Marvis plugin — downloads by version (top 10)", fontsize=10)
+        ax.set_xlabel("downloads", fontsize=8)
+        total = (snap or {}).get("total")
+        if total:
+            ax.annotate("total {:,}".format(total), xy=(1, 0), xycoords="axes fraction",
+                        xytext=(-4, -12), textcoords="offset points", ha="right", fontsize=7, color="#64748b")
+
+    ax.grid(axis="x" if len(days) < 3 else "y", alpha=0.25, linewidth=0.6)
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     fig.tight_layout()
     fig.savefig(path, format="png")
     plt.close(fig)
     return True
-
 
 def main():
     snap = collect()
@@ -354,7 +374,7 @@ def main():
         if a == "--chart-out" and i + 1 < len(sys.argv):
             chart_out = sys.argv[i + 1]
     if chart_out:
-        render_chart_png(hist, chart_out)
+        render_chart_png(hist, chart_out, snap)
     if "--no-readme" not in sys.argv:
         update_readme(hist)
     print("总下载 %d（安装包 %d + 脚本 %d + 校验 %d + 其他 %d），%d 个版本，已写入 stats/"
