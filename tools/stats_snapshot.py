@@ -56,11 +56,12 @@ def fetch(url, auth=None):
         return json.load(resp), resp.headers.get("Link", "")
 
 
-def get_all(path):
-    """按 Link 头翻页，返回全部记录。"""
+def get_all(path, auth=None):
+    """按 Link 头翻页，返回全部记录（带 token，否则 60 次/小时就被限流）。"""
+    auth = auth or token()
     url, out = API + path, []
     for _ in range(20):
-        data, link = fetch(url)
+        data, link = fetch(url, auth)
         out.extend(data if isinstance(data, list) else [data])
         nxt = [p for p in link.split(",") if 'rel="next"' in p]
         if not nxt:
@@ -342,7 +343,18 @@ def render_chart_png(hist, path, snap=None):
     return True
 
 def main():
-    snap = collect()
+    try:
+        snap = collect()
+    except Exception as exc:  # 例如 API 限流：不写数据，但仍用已有 history 重画图表
+        print("抓快照失败（%s），改用已有 history 重画图表" % exc, file=sys.stderr)
+        hist = load_history()
+        chart_out = None
+        for i, a in enumerate(sys.argv):
+            if a == "--chart-out" and i + 1 < len(sys.argv):
+                chart_out = sys.argv[i + 1]
+        if chart_out:
+            render_chart_png(hist, chart_out, (hist.get("latest") and {"versions": hist["latest"].get("versions") or {}, "total": hist["latest"].get("total")}))
+        return
     hist = save_history(load_history(), snap, today())
     os.makedirs(STATS, exist_ok=True)
     with open(HISTORY, "w", encoding="utf-8") as fh:
