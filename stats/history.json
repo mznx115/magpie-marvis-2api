@@ -11,6 +11,18 @@
       "scripts": 13,
       "stars": 52,
       "total": 677
+    },
+    {
+      "assets": 137,
+      "checksums": 0,
+      "date": "2026-12-25",
+      "forks": 7,
+      "open_issues": 0,
+      "others": 0,
+      "packages": 691,
+      "scripts": 20,
+      "stars": 53,
+      "total": 711
     }
   ],
   "latest": {
@@ -19,10 +31,10 @@
     "forks": 7,
     "open_issues": 0,
     "others": 0,
-    "packages": 664,
-    "scripts": 13,
-    "stars": 52,
-    "total": 677,
+    "packages": 691,
+    "scripts": 20,
+    "stars": 53,
+    "total": 711,
     "versions": {
       "v0.2.59": {
         "assets": {
@@ -455,13 +467,13 @@
       "v0.3.0": {
         "assets": {
           "magpie-marvis-2api-0.3.0.tgz": 4,
-          "magpie-marvis-2api-0.3.0.zip": 50
+          "magpie-marvis-2api-0.3.0.zip": 51
         },
         "checksums": 0,
         "others": 0,
-        "packages": 54,
+        "packages": 55,
         "scripts": 0,
-        "total": 54
+        "total": 55
       },
       "v0.3.1": {
         "assets": {
@@ -753,27 +765,27 @@
         "assets": {
           "get-official-qimei.ps1": 5,
           "magpie-marvis-2api-0.5.0.tgz": 4,
-          "magpie-marvis-2api-0.5.0.zip": 34
+          "magpie-marvis-2api-0.5.0.zip": 35
         },
         "checksums": 0,
         "others": 0,
-        "packages": 38,
+        "packages": 39,
         "scripts": 5,
-        "total": 43
+        "total": 44
       },
       "v0.5.1": {
         "assets": {
-          "get-official-qimei.ps1": 8,
-          "magpie-marvis-2api-0.5.1.tgz": 6,
-          "magpie-marvis-2api-0.5.1.zip": 29
+          "get-official-qimei.ps1": 15,
+          "magpie-marvis-2api-0.5.1.tgz": 8,
+          "magpie-marvis-2api-0.5.1.zip": 52
         },
         "checksums": 0,
         "others": 0,
-        "packages": 35,
-        "scripts": 8,
-        "total": 43
+        "packages": 60,
+        "scripts": 15,
+        "total": 75
       }
     }
   },
-  "updated": "2026-12-24T11:20:47Z"
+  "updated": "2026-12-25T07:41:03Z"
 }
