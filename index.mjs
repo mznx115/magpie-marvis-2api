@@ -23,9 +23,12 @@
 import { configHook } from "./src/hooks/config.mjs"
 import { authHooks } from "./src/auth.mjs"
 import { modelsHook } from "./src/hooks/models.mjs"
+import { startQimeiService } from "./src/ui/qimei-service.mjs"
 import { PROVIDER, PROVIDER_NAME, BASE_V1, staticModels, providerModels, DEFAULT_MODEL } from "./src/context.mjs"
 
 export const MarvisAuthPlugin = async (input, options) => {
+  // 「Marvis QIMEI36」页面（magpie.page）的本地服务：127.0.0.1:3439，页面里填固定 qimei36
+  try { startQimeiService() } catch { /* 起不来不影响对话 */ }
   return {
     config: configHook(),
     auth: authHooks(input, options),

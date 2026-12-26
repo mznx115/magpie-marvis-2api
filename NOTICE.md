@@ -3,6 +3,17 @@
 本项目的部分**协议原语与工程模式**提炼自以下以 MIT 许可发布的项目。实现已改写为厂商无关的通用版本：
 没有复制厂商域名、签名算法、登录页选择器、模型目录或额度表。
 
+## yy158358/Marvis-proxy-public
+
+- 仓库：https://github.com/yy158358/Marvis-proxy-public
+- 许可：MIT License
+- 吸收内容（**只借协议事实与行为结论，未复制代码**）：
+  - 文生图走 A2A `vedas.image`：`SendStreamingMessage` 提交（`metadata.capabilityId`）→ SSE 里取 `task.id`
+    → `GetTask` 轮询到 COMPLETED → `artifacts[].parts[].url` 带 Ual 头下载；尺寸只能写在提示词文字里
+    （本仓库实现：`src/marvis/image.mjs`，自有重写）
+  - `hy4` 槽位存在与能力（识图/工具/reasoning）的线索；已在本仓库用真实账号复测（2026-12-21）
+  - 4100404 含义（账号级配额/频次风控，非插件错误）与 4100406（系统提示词首行身份句）的区分
+
 ## MYCF711/magpie-marvis（本仓库的上游）
 
 - 仓库：https://github.com/MYCF711/magpie-marvis

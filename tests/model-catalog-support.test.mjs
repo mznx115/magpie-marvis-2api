@@ -24,6 +24,7 @@ import {
   providerModels,
   canonicalModelId,
   displayModelId,
+  MODEL_ALIASES,
   expectedServedModel,
 } from "../src/context.mjs"
 import { mergeModels } from "../src/hooks/config.mjs"
@@ -172,9 +173,13 @@ test("providerModels() 可见 key/id/name 均不含 deepseek-v4.1-flash-external
 
 test("旧数字下标对象键归一成真实显示名（旧路由不回归）", () => {
   // 旧版把模型表持久化成 {"0":..,"1":..}，且 id 也是数字
-  const list = Object.values(defaults)
+  // 0..7 是 TABLE 固定下标；0.4.0 关掉的槽位不在 defaults 里，跳过
   const user = Object.fromEntries(
-    list.map((m, i) => [String(i), { ...m, id: String(i), name: String(i) }]),
+    Object.keys(MODEL_ALIASES)
+      .filter((i) => Number(i) < 8)
+      .map((i) => [i, defaults[displayModelId(MODEL_ALIASES[i])]])
+      .filter(([, m]) => m)
+      .map(([i, m]) => [i, { ...m, id: i, name: i }]),
   )
   const merged = mergeModels(defaults, user)
   assert.deepEqual(

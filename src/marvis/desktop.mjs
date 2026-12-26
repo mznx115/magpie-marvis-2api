@@ -18,40 +18,83 @@
 //      还可能把后面的语法带崩。注释一律英文。
 //   4. 输出走 **base64** —— 内存里什么字节都有，直接 `Write-Output` 会被编码/换行搞坏。
 
-import { execFileSync } from "node:child_process"
+import { execFile } from "node:child_process"
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { deviceGuid } from "./login.mjs"
 import { WX_TTL_MS, ttlFor } from "./expiry.mjs"
 
+/**
+ * 异步跑一个子进程（不阻塞事件循环）。
+ * ⚠ 以前这里用 execFileSync：读内存的 PowerShell 可能跑几十秒，会**卡住整个插件宿主**
+ *   （magpie-bun 同一个进程里还挂着 3439 页面服务 → 页面「连不上」）。改成 async。
+ */
+function runFile(cmd, args, opts = {}) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      cmd,
+      args,
+      { encoding: "utf8", windowsHide: true, maxBuffer: 128 * 1024 * 1024, ...opts },
+      (err, stdout, stderr) => {
+        if (err) {
+          err.stderr = stderr
+          reject(err)
+          return
+        }
+        resolve(stdout)
+      },
+    )
+  })
+}
+
 /** 探查本机是否有 Marvis 客户端在跑 */
 export async function desktopAvailable() {
   try {
-    return findPids().length > 0
+    return (await findPids()).length > 0
   } catch {
     return false
   }
 }
 
 /**
+ * `tasklist /FO CSV /NH` 的输出 → PID 列表。**纯函数，便于离线测试。**
+ *
+ * ⚠ 必须逐行解析：CSV 是 5 列（"名","PID","会话","会话号","内存"）。
+ *   原来用 /"[^"]+","(\d+)"/g 全局匹配，会跨行把上一行的 PID 列和下一行的名字列
+ *   串起来，凭空产生假 PID `1`（实测：9 个真 PID 之外多抓出 9 个 `1`）。
+ *
+ * @param {string} out tasklist 的 CSV 输出
+ * @returns {number[]}
+ */
+export function parseTasklistPids(out) {
+  const pids = []
+  for (const line of String(out ?? "").split(/\r?\n/)) {
+    const cols = line.match(/"([^"]*)"/g)
+    if (!cols || cols.length < 2) continue
+    const pid = Number(cols[1].slice(1, -1))
+    // PID 1 在 Windows 上不可能是用户进程；0/4 是 Idle/System，一律排除
+    if (Number.isFinite(pid) && pid > 4) pids.push(pid)
+  }
+  return pids
+}
+
+/**
  * 列出所有可能持有登录态的进程 PID。
  *
- * ⚠ 两个进程都要扫：
+ * ⚠ 四个进程都要扫（客户端 1.60.38 起进程树变多了）：
  *   · `Marvis.exe`（Electron 主进程）持有 **Chromium cookie**（`accesstoken=` 那串）
  *   · `MarvisAgent.exe`（Python agent）持有 `Ual-Access-Access-Token` 请求头
- * 只扫一个会漏 —— 实测 `Marvis.exe` 有 3 个实例，cookie 只在其中一个里。
+ *   · `MarvisHost.exe`（1.60.38 起的 gateway 子进程）
+ *   · `sandbox_launcher.exe`（1.60.38 起的 agent-core 启动器）
+ * 只扫一个会漏 —— 实测 `Marvis.exe` 有 6 个实例，cookie 只在其中一个里。
  */
-function findPids() {
+async function findPids() {
   const pids = []
-  for (const name of ["Marvis.exe", "MarvisAgent.exe"]) {
+  for (const name of ["Marvis.exe", "MarvisAgent.exe", "MarvisHost.exe", "sandbox_launcher.exe"]) {
     try {
-      const out = execFileSync("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], {
-        encoding: "utf8",
-        windowsHide: true,
-        timeout: 10_000,
-      })
-      for (const m of out.matchAll(/"[^"]+","(\d+)"/g)) pids.push(Number(m[1]))
+      const out = await runFile("tasklist", ["/FI", `IMAGENAME eq ${name}`, "/FO", "CSV", "/NH"], { timeout: 10_000 })
+      pids.push(...parseTasklistPids(out))
     } catch {
       /* 没装 / 没跑 */
     }
@@ -106,6 +149,23 @@ public class MarvisMemScan
         }
     }
 
+    // Plain byte search: ASCII needle in raw region bytes (no UTF8 decode for non-hits).
+    private static bool HasAscii(byte[] buf, int len, byte[] needle)
+    {
+        int n = needle.Length;
+        if (n == 0 || len < n) return false;
+        int end = len - n;
+        byte first = needle[0];
+        for (int i = 0; i <= end; i++)
+        {
+            if (buf[i] != first) continue;
+            int j = 1;
+            while (j < n && buf[i + j] == needle[j]) j++;
+            if (j == n) return true;
+        }
+        return false;
+    }
+
     // Scan committed readable regions for needle, append every hit region.
     public static string Scan(int pid, string needle)
     {
@@ -113,6 +173,7 @@ public class MarvisMemScan
         if (h == IntPtr.Zero) return string.Empty;
 
         StringBuilder sb = new StringBuilder();
+        byte[] nb = Encoding.ASCII.GetBytes(needle ?? string.Empty);
         long addr = 0;
         MBI mbi = new MBI();
         const long MAX_REGION = 64L * 1024 * 1024;
@@ -126,8 +187,12 @@ public class MarvisMemScan
                 IntPtr read;
                 if (ReadProcessMemory(h, new IntPtr(addr), buf, (int)size, out read))
                 {
-                    string s = Encoding.UTF8.GetString(buf, 0, (int)read);
-                    if (s.IndexOf(needle, StringComparison.Ordinal) >= 0) sb.Append(s);
+                    int got = (int)read;
+                    // byte precheck first: decoding every 64MB region to a UTF-16 string was the slow part
+                    if (HasAscii(buf, got, nb))
+                    {
+                        sb.Append(Encoding.UTF8.GetString(buf, 0, got));
+                    }
                 }
             }
             addr += size;
@@ -166,7 +231,7 @@ export async function importFromDesktop() {
   if (process.platform !== "win32") {
     throw new Error("「从本机导入」只支持 Windows。请改用 QQ / 微信 登录。")
   }
-  const pids = findPids()
+  const pids = await findPids()
   if (!pids.length) {
     throw new Error("没找到运行中的 Marvis 客户端。请先打开 Marvis 并登录，或改用 QQ / 微信 登录。")
   }
@@ -180,10 +245,12 @@ export async function importFromDesktop() {
       writeFileSync(join(dir, "run.ps1"), ps1(pid), "utf8")
       let b64 = ""
       try {
-        b64 = execFileSync(
-          "powershell",
-          ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(dir, "run.ps1")],
-          { encoding: "utf8", windowsHide: true, timeout: 180_000, maxBuffer: 128 * 1024 * 1024 },
+        b64 = (
+          await runFile(
+            "powershell",
+            ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", join(dir, "run.ps1")],
+            { timeout: 180_000 },
+          )
         ).trim()
       } catch (err) {
         lastErr = String(err?.stderr ?? "").trim() || String(err?.message ?? err)
@@ -218,22 +285,37 @@ export function parseLoginState(text) {
   // 形态 1：cookie 串
   // ⚠ guid 优先从**同一段内存**里取 —— 服务端按 (openid, guid, token) 三元组校验，
   //   注册表里的值理论上一致，但内存里的这份才是这个 token 真正绑定的那个。
-  const cookie = /openid=([0-9A-Fa-f]{16,64});\s*accesstoken=([^;\s]+);\s*(?:refreshtoken=([^;\s]+);\s*)?(?:logintype=([A-Za-z]+))?/
+  //
+  // ⚠⚠ 字段**不保证相邻**：客户端 1.60.38 实测的内存串是
+  //   `openid=<32>; nickname=<…>; head_img_url=http://thirdqq…; …; accesstoken=<30>; refreshtoken=<32>;`
+  //   原来要求 `openid=…;` 紧接 `accesstoken=`，导致登录态就在内存里也匹配不上。
+  //   所以中间允许最多 20 个其它 cookie（`[^;]*;` 重复）。
+  const cookie =
+    /openid=([0-9A-Fa-f]{16,64});\s*(?:[^;]*;\s*){0,20}?accesstoken=([^;\s]+);\s*(?:[^;]*;\s*){0,20}?refreshtoken=([^;\s]+)/
   let m = cookie.exec(text)
+  // 没有 refreshtoken 的也要认：access/refresh 中间允许再隔若干 cookie
+  if (!m) {
+    const noRefresh =
+      /openid=([0-9A-Fa-f]{16,64});\s*(?:[^;]*;\s*){0,20}?accesstoken=([^;\s]+)/
+    const m2 = noRefresh.exec(text)
+    if (m2) m = m2
+  }
   if (m) {
     const expire = /access_token_expire_time=(\d{10})/.exec(text)
-    const memGuid = /guid=([0-9a-fA-F]{32})/.exec(text)
+    const memGuid = /\bguid=([0-9a-fA-F]{32})/.exec(text)
+    // ⚠ logintype 不再在捕获组里（新正则允许字段间隔），单独找。
+    //   缺失时按 QQ 算：本机账号就是 QQ（QC），写错成微信会让 TTL 变 2 小时。
+    const loginTypeRaw = /logintype=([A-Za-z]+)/.exec(text)?.[1] ?? ""
+    const loginType = /^WX/i.test(loginTypeRaw) ? "2" : "1"
     return {
       openid: m[1],
       accessToken: m[2],
       refreshToken: m[3] || undefined,
-      loginType: /^WX/i.test(m[4] ?? "") ? "2" : "1",
+      loginType,
       guid: memGuid ? memGuid[1].toLowerCase() : guid,
       // cookie 里带 logintype，拿不到真实 expires_in 时按登录方式兜底
       // （微信只有 2 小时，共用 30 天会让微信账号 2 小时后 401）
-      expiresAt: expire
-        ? Number(expire[1]) * 1000
-        : Date.now() + ttlFor(/^WX/i.test(m[4] ?? "") ? "2" : "1"),
+      expiresAt: expire ? Number(expire[1]) * 1000 : Date.now() + ttlFor(loginType),
     }
   }
 

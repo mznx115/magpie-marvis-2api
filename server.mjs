@@ -24,13 +24,12 @@ if (nodeMajor < 16 || (nodeMajor === 16 && nodeMinor < 20)) {
 // Node 16 没有全局 fetch / Response / Headers / TransformStream，补上；Node 18+ 是空操作
 createRequire(import.meta.url)("./src/web-globals.cjs")
 
-const HERE = dirname(fileURLToPath(import.meta.url))
+// SEA 打包后 process.execPath 是可执行文件本身；源码运行用模块所在目录
+const IS_SEA = Boolean(process.getBuiltinModule?.("node:sea")?.isSea?.())
+const HERE =
+  process.env.MARVIS_HOME || (IS_SEA ? dirname(process.execPath) : dirname(fileURLToPath(import.meta.url)))
 // 设备指纹缓存与账号文件同目录（插件原先把缓存写在 magpie 配置目录）
 process.env.MAGPIE_CONFIG = process.env.MAGPIE_CONFIG || HERE
-
-const { MarvisAuthPlugin } = await import("./index.mjs")
-const { REFRESH_LEAD_MS, providerModels } = await import("./src/context.mjs")
-const { nextResetAt } = await import("./src/hooks/usage.mjs")
 
 const HOST = process.env.HOST || "127.0.0.1"
 const PORT = Number(process.env.PORT || 8787)
@@ -39,10 +38,32 @@ const LOGIN_TTL_MS = 30 * 60_000
 const QUOTA_TTL_MS = 60_000
 
 let ACCOUNTS_FILE = process.env.MARVIS_ACCOUNTS || join(HERE, "accounts.json")
-const ADMIN_HTML = readFileSync(join(HERE, "web", "admin.html"), "utf8")
+// esbuild 构建 EXE 时用 define 内嵌 HTML；源码运行时读磁盘文件
+const ADMIN_HTML =
+  typeof __ADMIN_HTML__ === "string"
+    ? __ADMIN_HTML__
+    : readFileSync(join(HERE, "web", "admin.html"), "utf8")
 
-const plugin = await MarvisAuthPlugin({}, {})
-const MAX_CONCURRENCY = Number(plugin.auth.maxConcurrency) || 2
+// 插件延迟加载：1) 先设好 MAGPIE_CONFIG 给指纹缓存；2) 避免顶层 await（esbuild 打 CJS 需要）
+let runtimeCache = null
+function runtime() {
+  if (!runtimeCache) {
+    runtimeCache = (async () => {
+      const { MarvisAuthPlugin } = await import("./index.mjs")
+      const context = await import("./src/context.mjs")
+      const { nextResetAt } = await import("./src/hooks/usage.mjs")
+      const plugin = await MarvisAuthPlugin({}, {})
+      return {
+        plugin,
+        providerModels: context.providerModels,
+        REFRESH_LEAD_MS: context.REFRESH_LEAD_MS,
+        nextResetAt,
+        MAX_CONCURRENCY: Number(plugin.auth.maxConcurrency) || 2,
+      }
+    })()
+  }
+  return runtimeCache
+}
 
 // ── 账号文件（读写串行 + 原子替换）──────────────────────────────────
 
@@ -168,6 +189,7 @@ function exhaustedNow(name) {
 
 async function ensureFresh(name, acct, { force = false } = {}) {
   if (!acct || !acct.refresh) return acct
+  const { REFRESH_LEAD_MS, plugin } = await runtime()
   const expires = Number(acct.expires ?? 0)
   const due = force || (expires > 0 && expires - Date.now() <= REFRESH_LEAD_MS)
   if (!due) return acct
@@ -204,6 +226,7 @@ async function ensureQuota(name, acct, { force = false } = {}) {
   if (!force && hit && Date.now() - hit.at < QUOTA_TTL_MS) return hit
   if (quotaInflight.has(name)) return quotaInflight.get(name)
   const task = (async () => {
+    const { plugin } = await runtime()
     let auth = acct
     try {
       auth = await ensureFresh(name, acct)
@@ -238,6 +261,7 @@ function slotOf(name) {
 }
 
 async function withSlot(name, fn) {
+  const { MAX_CONCURRENCY } = await runtime()
   const slot = slotOf(name)
   if (slot.active < MAX_CONCURRENCY) slot.active++
   else await new Promise((resolve) => slot.queue.push(resolve))
@@ -292,7 +316,8 @@ async function readJsonBody(req) {
 
 // ── OpenAI 兼容接口 ─────────────────────────────────────────────────
 
-function modelList() {
+async function modelList() {
+  const { providerModels } = await runtime()
   return Object.values(providerModels()).map((m) => ({
     id: m.id,
     object: "model",
@@ -377,6 +402,7 @@ function isRetryable(f) {
 }
 
 async function handleChat(req, res) {
+  const { plugin, nextResetAt } = await runtime()
   let buf
   try {
     buf = await readBody(req)
@@ -546,7 +572,8 @@ function sweepPendingLogins() {
   for (const [id, pending] of pendingLogins) if (pending.at < cutoff) pendingLogins.delete(id)
 }
 
-function loginMethods() {
+async function loginMethods() {
+  const { plugin } = await runtime()
   return plugin.auth.methods.map((m, id) => ({
     id,
     label: m.label,
@@ -555,6 +582,7 @@ function loginMethods() {
 }
 
 async function handleLoginStart(req, res) {
+  const { plugin } = await runtime()
   const body = await readJsonBody(req)
   const method = plugin.auth.methods[Number(body.method)]
   if (!method) {
@@ -654,6 +682,7 @@ export async function startServer({
   quiet = true,
 } = {}) {
   ACCOUNTS_FILE = accountsFile
+  const { REFRESH_LEAD_MS } = await runtime()
   const server = createServer(async (req, res) => {
     try {
       const url = new URL(req.url ?? "/", "http://localhost")
@@ -663,7 +692,7 @@ export async function startServer({
         return res.end(ADMIN_HTML)
       }
       if (req.method === "GET" && path === "/v1/models") {
-        return jsonResponse(res, 200, { object: "list", data: modelList() })
+        return jsonResponse(res, 200, { object: "list", data: await modelList() })
       }
       if (req.method === "POST" && path === "/v1/chat/completions") {
         return await handleChat(req, res)
@@ -672,7 +701,7 @@ export async function startServer({
         return await handleAccounts(res, url)
       }
       if (req.method === "GET" && path === "/api/login/methods") {
-        return jsonResponse(res, 200, { methods: loginMethods() })
+        return jsonResponse(res, 200, { methods: await loginMethods() })
       }
       if (req.method === "POST" && path === "/api/login/start") {
         return await handleLoginStart(req, res)
@@ -754,6 +783,18 @@ export const _internal = {
   loginMethods,
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  await startServer({ quiet: false })
+function isMainModule() {
+  if (IS_SEA) return true
+  try {
+    return Boolean(process.argv[1]) && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  } catch {
+    return false
+  }
+}
+
+if (isMainModule()) {
+  startServer({ quiet: false }).catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })
 }

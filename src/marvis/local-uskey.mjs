@@ -143,7 +143,7 @@ export function buildPayload(stream, dev18) {
   return out;
 }
 
-export function mintUskey(qimei36, busInfo, opts = {}) {
+export function mintUskeyV1(qimei36, busInfo, opts = {}) {
   const dev18 = opts.dev18 ?? randomBytes(18);
   if (dev18.length !== 18) throw new Error("dev18 必须 18 字节");
   const tlv = buildTlv(busInfo, qimei36, opts);
@@ -157,6 +157,18 @@ export function mintUskey(qimei36, busInfo, opts = {}) {
   return out;
 }
 
+
+/**
+ * 出 uskey（504 字符，v1）。
+ *
+ * 0.3.23 曾切到官方 524 字符（v2）实验版，0.4.3 改回 504、0.4.5 把 v2 代码整个删掉：
+ * 我们签的 524 票一律被上游 4100404（官方那枚能过，但 dev18/head4/tail8 服务端有校验）。
+ */
+export function mintUskey(qimei36, busInfo, opts = {}) {
+  return mintUskeyV1(qimei36, busInfo, opts)
+}
+
+
 // ---------- 自检：固定输入，应与 Python 完全一致 ----------
 export function selftest() {
   const qimei = "ae4d11adae8bf584ed1aed8730001911ac06";
@@ -164,6 +176,6 @@ export function selftest() {
   const dev18 = Buffer.from("00112233445566778899aabbccddeeff0011", "hex");
   const rnd8 = Buffer.from("0102030405060708", "hex");
   const blob = Buffer.from("179492450109739ef1cc1bc86f3100", "hex").subarray(0, 15);
-  return mintUskey(qimei, busInfo, { nowMs: 1794924501000, dev18, rnd8, blob, anchorSec: 1794924501 });
+  return mintUskeyV1(qimei, busInfo, { nowMs: 1794924501000, dev18, rnd8, blob, anchorSec: 1794924501 });
 }
 
