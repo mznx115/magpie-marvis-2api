@@ -1,0 +1,40 @@
+{
+  "days": [
+    {
+      "assets": 1,
+      "checksums": 0,
+      "date": "2026-12-26",
+      "forks": 0,
+      "open_issues": 0,
+      "others": 1,
+      "packages": 0,
+      "scripts": 0,
+      "stars": 0,
+      "total": 1
+    }
+  ],
+  "latest": {
+    "assets": 1,
+    "checksums": 0,
+    "forks": 0,
+    "open_issues": 0,
+    "others": 1,
+    "packages": 0,
+    "scripts": 0,
+    "stars": 0,
+    "total": 1,
+    "versions": {
+      "qimei-exe-v1": {
+        "assets": {
+          "marvis-qimei.exe": 1
+        },
+        "checksums": 0,
+        "others": 1,
+        "packages": 0,
+        "scripts": 0,
+        "total": 1
+      }
+    }
+  },
+  "updated": "2026-12-26T11:46:36Z"
+}
