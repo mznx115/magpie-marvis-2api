@@ -117,7 +117,9 @@ test("独立网关 HTTP：模型列表 / 管理页 / 登录落盘 / 删除（fet
     // 管理页
     const page = await fetch(`${base}/`)
     assert.equal(page.status, 200)
-    assert.match(await page.text(), /Marvis 网关管理/)
+    const pageText = await page.text()
+    assert.match(pageText, /Marvis 网关管理/)
+    assert.match(pageText, /http:\/\/127\.0\.0\.1:3439\//, "管理页要有 QIMEI 页面入口")
 
     // 模型列表（OpenAI 形状）
     const models = await (await fetch(`${base}/v1/models`)).json()
