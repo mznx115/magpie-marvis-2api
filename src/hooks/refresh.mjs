@@ -23,7 +23,7 @@ import { createRefreshLock } from "../refresh-lock.mjs"
 import { BASE, REFRESH_PATH } from "../context.mjs"
 import { businessHeaders } from "../marvis/protocol.mjs"
 import { fetchUserProfile, accountLabel } from "../marvis/profile.mjs"
-import { expiresAtOf } from "../marvis/expiry.mjs"
+import { expiresAtOf, ttlFor } from "../marvis/expiry.mjs"
 
 const lock = createRefreshLock()
 
@@ -62,7 +62,8 @@ export function refreshHook() {
     const refreshToken = String(auth?.refresh ?? "")
     if (!refreshToken) return {}
 
-    const key = String(meta.openid ?? auth?.uid ?? auth?.access ?? "")
+    // 锁键必须绑定 refresh_token：同一 openid 重新登录/凭据轮换后不能复用旧 token 的 in-flight/回放结果
+    const key = `${String(meta.openid ?? auth?.uid ?? "")}:${refreshToken}`
 
     return lock.run(key, async () => {
       const acct = {
@@ -139,7 +140,7 @@ export function refreshHook() {
       return {
         access,
         refresh: nextRefresh,
-        expires: expiresAtOf(info),
+        expires: expiresAtOf(info, { fallbackMs: ttlFor(meta.loginType) }),
         ...(label ? { accountId: label } : {}),
         ...(profile?.avatar ? { avatar: profile.avatar } : {}),
         metadata: { ...meta, ...(nickname ? { nickname: String(nickname) } : {}) },

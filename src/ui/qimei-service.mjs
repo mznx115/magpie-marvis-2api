@@ -14,7 +14,7 @@
 //   POST /api/qimei     {"qimei36":"<36 hex | 空串>"} → 保存 / 清空
 
 import http from "node:http"
-import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync, writeFileSync } from "node:fs"
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, writeFileSync } from "node:fs"
 import { execFileSync } from "node:child_process"
 import { fixedQimei36, readSavedQimei36, writeSavedQimei36, readAccountQimei36, writeAccountQimei36, configDir, freshDevicePair } from "../marvis/fingerprint.mjs"
 import { BASE, DISPLAY_BY_SLOT, expectedServedModel, sameModelFamily, canonicalModelId } from "../context.mjs"
@@ -171,22 +171,26 @@ function scanOfficialQimei() {
 //   端口：MARVIS_PANEL_URL（默认 http://127.0.0.1:3424，即 `magpie web --addr` 的地址）
 //   key ：环境变量 MAGPIE_WEB_KEY（magpie 启动时打印的链接里的 k=）；没有就报错提示
 const PANEL_AGENT = "plugin:marvis"
-let panelCookie = null
+let panelCookie = ""
 
 function panelBase() {
   return String(process.env.MARVIS_PANEL_URL || "http://127.0.0.1:3424").replace(/\/+$/, "")
 }
 
-async function panelLogin() {
-  if (panelCookie !== null) return panelCookie
+async function panelLogin(force = false) {
+  if (panelCookie && !force) return panelCookie
   const key = String(process.env.MAGPIE_WEB_KEY || "").trim()
-  if (!key) { panelCookie = ""; return "" }
+  if (!key) return ""
   try {
     const r = await fetch(panelBase() + "/?k=" + encodeURIComponent(key), { redirect: "manual", signal: AbortSignal.timeout(8000) })
     const raw = typeof r.headers.getSetCookie === "function" ? r.headers.getSetCookie() : (r.headers.get("set-cookie") ? [r.headers.get("set-cookie")] : [])
-    panelCookie = raw.map((c) => c.split(";")[0]).filter(Boolean).join("; ")
-  } catch { panelCookie = "" }
-  return panelCookie
+    const cookie = raw.map((c) => c.split(";")[0]).filter(Boolean).join("; ")
+    // 只在成功拿到 cookie 时缓存；临时网络失败下次还能重试，不把失败永久缓存
+    if (cookie) panelCookie = cookie
+    return cookie
+  } catch {
+    return ""
+  }
 }
 
 async function panelApi(path, body) {
@@ -300,6 +304,22 @@ let servedProbing = null
 
 const servedFile = () => join(configDir(), "marvis-served.json")
 
+/**
+ * 账号来源：独立网关（EXE / server.mjs）用 accounts.json；magpie 插件用 plugin-auth.json。
+ * 独立网关启动时把实际账号文件路径放进 MARVIS_STANDALONE_ACCOUNTS。
+ */
+function gatewayAccounts() {
+  const standaloneFile = String(process.env.MARVIS_STANDALONE_ACCOUNTS || "")
+  if (standaloneFile) return { standalone: true, file: standaloneFile, auth: readJsonSafe(standaloneFile) || {} }
+  return { standalone: false, file: "", auth: readJsonSafe(join(configDir(), "plugin-auth.json")) || {} }
+}
+
+function writeAccountsAtomic(file, accounts) {
+  const tmp = `${file}.tmp`
+  writeFileSync(tmp, JSON.stringify(accounts, null, 2) + "\n", { mode: 0o600 })
+  renameSync(tmp, file)
+}
+
 function readServedCache() {
   if (servedCache) return servedCache
   const d = readJsonSafe(servedFile())
@@ -348,14 +368,14 @@ async function probeOneSlot(acct, slot) {
 
 async function probeServed(opts = {}) {
   const list = (opts.slots && opts.slots.length ? opts.slots : defaultSlots()).slice(0, 40)
-  const auth = readJsonSafe(join(configDir(), "plugin-auth.json")) || {}
-  const entries = Object.entries(auth).filter(([k]) => k.startsWith("marvis"))
+  const { auth, standalone } = gatewayAccounts()
+  const entries = Object.entries(auth).filter(([k, v]) => k.startsWith("marvis") && v && typeof v === "object" && !(standalone && v.disabled === true))
   if (!entries.length) throw new Error("没有可用的 marvis 账号")
   const [key, ent] = entries[0]
   const meta0 = ent.metadata || {}
   const acct = {
-    openid: String(meta0.openid || ""),
-    accessToken: String(ent.access || ""),
+    openid: String(meta0.openid || ent.uid || ""),
+    accessToken: String(ent.access || ent.key || ""),
     guid: String(meta0.guid || ""),
     loginType: String(meta0.loginType || "1"),
   }
@@ -403,8 +423,8 @@ function servedPayload(refresh, all) {
 
 /** 账号列表 + 额度（magpie 的 plugin-auth.json / logins.json + 上游钱包） */
 async function accountsPayload() {
-  const auth = readJsonSafe(join(configDir(), "plugin-auth.json")) || {}
-  const logins = readJsonSafe(join(configDir(), "logins.json")) || []
+  const { auth, standalone } = gatewayAccounts()
+  const logins = standalone ? [] : readJsonSafe(join(configDir(), "logins.json")) || []
   /** @type {Map<string, boolean>} */
   const onByUser = new Map()
   // 账号顺序跟 magpie 供应商页一致：logins.json 里的 order（1,2,3…，用户在供应商页拖动/上移下移会改它）
@@ -439,8 +459,13 @@ async function accountsPayload() {
     const expires = Number(v?.expires) || 0
     const cd = cooldowns[openid] || null
     const cdLeft = cd && Number(cd.until) > Date.now() ? Number(cd.until) - Date.now() : 0
+    const usage = await walletOfCached(acct)
+    const stats = statsToday(name)
+    // 独立网关没有 magpie 的 usage.jsonl；额度条用钱包已用值作为今日已用，避免显示成 0
+    if (standalone) stats.tokens = usage?.ok ? Number(usage.used || 0) : 0
     out.push({
       key,
+      user: standalone ? key : name,
       name,
       openid,
       qimei36: fixedQimei36(openid),
@@ -449,9 +474,9 @@ async function accountsPayload() {
       loginType: String(meta.loginType ?? ""),
       expiresAt: expires ? new Date(expires).toISOString() : "",
       expiresInMs: expires ? expires - Date.now() : null,
-      enabled: onByUser.get(name) === true,
-      usage: await walletOfCached(acct),
-      stats: statsToday(name),
+      enabled: standalone ? v?.disabled !== true : onByUser.get(name) === true,
+      usage,
+      stats,
       cooldown: { leftMs: cdLeft, step: cd ? Number(cd.step) || 0 : 0, until: cd ? Number(cd.until) : 0 },
     })
   }
@@ -631,6 +656,28 @@ async function handle(req, res) {
     const user = String(body?.user || "").trim()
     const on = body?.on === true
     if (!user) { sendJson(res, 400, { ok: false, error: "user required" }); return }
+    const { standalone, file, auth } = gatewayAccounts()
+    if (standalone) {
+      const key = Object.prototype.hasOwnProperty.call(auth, user)
+        ? user
+        : Object.keys(auth).find((k) => {
+            const v = auth[k]
+            return v && typeof v === "object" && (String(v.accountId ?? "") === user || String(v.metadata?.nickname ?? "") === user)
+          })
+      if (!key || !auth[key] || typeof auth[key] !== "object") {
+        sendJson(res, 404, { ok: false, error: "账号不存在" })
+        return
+      }
+      if (on) delete auth[key].disabled
+      else auth[key].disabled = true
+      try {
+        writeAccountsAtomic(file, auth)
+        sendJson(res, 200, { ok: true })
+      } catch (e) {
+        sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
+      }
+      return
+    }
     const r = await panelApi("login/" + (on ? "on" : "off"), { agent: PANEL_AGENT, user })
     sendJson(res, r.ok ? 200 : 502, r.ok ? { ok: true } : { ok: false, error: r.error })
     return

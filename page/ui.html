@@ -516,7 +516,7 @@ function renderAccounts(d) {
           ? '<span class="qval">' + esc(a.qimei36) + '</span> <span class="tag kind">跟随全局</span>'
           : '<span>未设（每请求新申请）</span>')) +
       '<button class="ghost mini" data-qimei-btn="1">设置 QIMEI36</button></div>'
-    return '<div class="glass acct" data-user="' + esc(a.name || a.key) + '" data-openid="' + esc(a.openid || "") + '">' +
+    return '<div class="glass acct" data-user="' + esc(a.user || a.name || a.key) + '" data-openid="' + esc(a.openid || "") + '">' +
       '<div class="acct-top">' +
         '<span class="acct-name">' + esc(a.name || a.key) + '</span>' +
         (a.enabled ? '<span class="tag on">已启用</span>' : '<span class="tag off">未启用</span>') +

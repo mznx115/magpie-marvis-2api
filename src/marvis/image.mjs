@@ -267,15 +267,19 @@ async function waitForArtifacts(acct, conversationId, taskId, signal) {
   let wait = POLL_FIRST_MS
   for (;;) {
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(resolve, wait)
-      signal?.addEventListener?.(
-        "abort",
-        () => {
-          clearTimeout(timer)
-          reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
-        },
-        { once: true },
-      )
+      if (signal?.aborted) {
+        reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
+        return
+      }
+      const onAbort = () => {
+        clearTimeout(timer)
+        reject(Object.assign(new Error("aborted"), { name: "AbortError" }))
+      }
+      const timer = setTimeout(() => {
+        signal?.removeEventListener?.("abort", onAbort)
+        resolve()
+      }, wait)
+      signal?.addEventListener?.("abort", onAbort, { once: true })
     })
     wait = POLL_EVERY_MS
     const response = await fetch(IMAGE_RPC, {
@@ -289,12 +293,22 @@ async function waitForArtifacts(acct, conversationId, taskId, signal) {
     })
     if (response && !response.ok) {
       const text = await response.text().catch(() => "")
-      if (response.status === 401 || response.status === 402 || response.status === 403 || response.status === 429) {
-        throw classifyImageFailure(response.status, text)
-      }
+      // 4xx/5xx 都是明确失败：按统一口径抛错，别让永久失败拖到 900 秒超时
+      throw classifyImageFailure(response.status, text)
     }
     if (response && response.ok) {
       const frame = await response.json().catch(() => null)
+      if (frame?.error) {
+        const errObj = frame.error
+        const detail = String(typeof errObj === "string" ? errObj : (errObj.message ?? JSON.stringify(errObj))).slice(0, 200)
+        if (/3000001|token\s*不足|额度不足/.test(detail)) {
+          throw new ImageError(429, "quota_exhausted", `这个 Marvis 账号今天的令牌额度已用完：${detail}`)
+        }
+        if (/4100404|风控/.test(detail)) {
+          throw new ImageError(429, "image_risk_blocked", `文生图被上游风控（4100404）：${detail}`)
+        }
+        throw new ImageError(502, "image_task_failed", `查询生图任务失败：${detail}`)
+      }
       const state = String(frame?.result?.status?.state ?? "").toUpperCase()
       if (state.includes("COMPLETED")) {
         const urls = (frame?.result?.artifacts ?? [])

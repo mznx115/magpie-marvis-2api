@@ -278,7 +278,7 @@ function macForOpenid(openid) {
 
 /** 从 bus_info 里取 originOpenID（出票桥也是按这个分配设备的） */
 function openidOfBusInfo(busInfo) {
-  const m = /(?:^|&)originOpenID=([^&\\s]+)/.exec(String(busInfo || ""))
+  const m = /(?:^|&)originOpenID=([^&\s]+)/.exec(String(busInfo || ""))
   return m ? m[1] : ""
 }
 

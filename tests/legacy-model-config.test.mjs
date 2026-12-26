@@ -359,3 +359,14 @@ test.skip("denylist 变体（数组形态）：空白 / 大小写 kimi 全部删
     assert.deepEqual(Object.keys(merged).sort(), defaultKeys)
   }
 })
+
+test("自定义条目的 apiId 指向默认槽位时仍是独立条目，不能吞掉默认模型", () => {
+  const defaultKey = "DeepSeek-V4.1flash-1017"
+  const merged = mergeModels(defaults, {
+    mymodel: { id: "mymodel", name: "mymodel", apiId: "deepseek-v4.1-flash-external", limit: { context: 999_999 } },
+  })
+  assert.ok(merged.mymodel, "自定义别名必须原样保留")
+  assert.equal(merged.mymodel.apiId, "deepseek-v4.1-flash-external")
+  assert.equal(merged[defaultKey].name, defaultKey, "默认模型不能被自定义条目改名")
+  assert.equal(merged[defaultKey].limit.context, defaults[defaultKey].limit.context)
+})

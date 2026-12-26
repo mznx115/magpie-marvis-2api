@@ -170,7 +170,7 @@ export function mergeModels(defaults, user) {
       const positional = defaultIds[index]
       const hasOwnId = um.id !== undefined && um.id !== null && um.id !== ""
       const matched = hasOwnId
-        ? matchDefaultKey(defaults, um.id, um.apiId)
+        ? matchDefaultKey(defaults, um.id)
         : positional && defaults[positional]
           ? positional
           : undefined
@@ -190,7 +190,8 @@ export function mergeModels(defaults, user) {
     for (const [key, um] of Object.entries(user)) {
       if (!um || typeof um !== "object" || Array.isArray(um)) continue
       // 键可能是显示名、旧槽位名（main-auto）、旧数字下标；都归一成显示名。
-      const matched = matchDefaultKey(defaults, key, um.id, um.apiId)
+      // ⚠ apiId 不能参与匹配：自定义别名可以复用默认槽位的 apiId，不能因此被吞掉
+      const matched = matchDefaultKey(defaults, key, um.id)
       if (matched) {
         out[matched] = mergeModel(um, defaults[matched], matched)
         seen.add(matched)

@@ -31,7 +31,7 @@ function timeoutMs() {
  * @param {string} guid     设备 guid
  * @returns {Promise<string>}
  */
-export async function fetchUskey(busInfo, guid = "") {
+export async function fetchUskey(busInfo, guid = "", opts = {}) {
   const url = process.env.MARVIS_USKEY_URL
   if (!url) return ""
   try {
