@@ -5,9 +5,11 @@
 
 import test from "node:test"
 import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
 import { mkdtempSync, readFileSync, existsSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
 
 import { startServer, _internal } from "../server.mjs"
 
@@ -205,6 +207,51 @@ test("独立网关 HTTP：模型列表 / 管理页 / 登录落盘 / 删除（fet
   } finally {
     globalThis.fetch = realFetch
     await gw.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("MARVIS_HOME 只改数据目录：源码运行仍能从脚本目录读管理页", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "marvis-home-test-"))
+  const root = dirname(dirname(fileURLToPath(import.meta.url)))
+  const child = spawn(process.execPath, ["server.mjs"], {
+    cwd: root,
+    env: { ...process.env, PORT: "0", HOST: "127.0.0.1", MARVIS_HOME: dir, MARVIS_ACCOUNTS: "" },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  try {
+    const base = await new Promise((resolve, reject) => {
+      let out = ""
+      let err = ""
+      const timer = setTimeout(() => reject(new Error(`服务启动超时：${err}`)), 10000)
+      child.stdout.on("data", (chunk) => {
+        out += chunk
+        const m = out.match(/http:\/\/127\.0\.0\.1:(\d+)/)
+        if (m) {
+          clearTimeout(timer)
+          resolve(`http://127.0.0.1:${m[1]}`)
+        }
+      })
+      child.stderr.on("data", (chunk) => {
+        err += chunk
+      })
+      child.once("error", (e) => {
+        clearTimeout(timer)
+        reject(e)
+      })
+      child.once("exit", (code) => {
+        clearTimeout(timer)
+        reject(new Error(`服务提前退出（${code}）：${err}`))
+      })
+    })
+    const page = await fetch(`${base}/`)
+    assert.equal(page.status, 200)
+    assert.match(await page.text(), /Marvis 网关管理/)
+  } finally {
+    if (child.exitCode === null) {
+      child.kill()
+      await new Promise((resolve) => child.once("exit", resolve))
+    }
     rmSync(dir, { recursive: true, force: true })
   }
 })
