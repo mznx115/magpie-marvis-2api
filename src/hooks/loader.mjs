@@ -9,8 +9,10 @@
 // ⚠ 实测：把 UAL 签名头（md5 body+ts+accessKey+nonce）加到模型网关上是**错的** ——
 //   会从 403 风控变成 401 登录态过期。那套只用于 /v3/*。
 
-import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS } from "../context.mjs"
+import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS, IMAGE_SLOT, sameModelFamily, displayForFamily } from "../context.mjs"
 import { llmHeaders } from "../marvis/protocol.mjs"
+import { riskCooldownLeft, noteRiskCooldown, clearRiskCooldown } from "../marvis/fingerprint.mjs"
+import { ImageError, generateImages } from "../marvis/image.mjs"
 import { normalizeTools } from "../marvis/tool-schema.mjs"
 import { InvalidImageError, normalizeMessages } from "../marvis/images.mjs"
 
@@ -57,12 +59,24 @@ const AUTH_EXPIRED = /4100403|登录态过期|未登录/
  * ⚠ 不要把「改哪一句」写死成唯一修法：不同客户端首句不同（issue #38 的 ZCode 提示词不可配置，
  *   用户侧根本没有可改的地方），写死一家会在别家命中时把人带偏。
  */
+/** 403 同签名短路缓存（body hash → 时间戳），issue #32：客户端会把同一份内容重打几十次 */
+const BLOCKED_SIG_TTL_MS = 60_000
+const blockedSignatures = new Map()
+const loggedSigs = new Set()
+/** 单测里默认不启用短路（同一进程内多次相同 body 会互相污染）；需要测时设 MARVIS_BLOCK_SIG_TEST=1 */
+function blockSigEnabled() {
+  return !process.env.NODE_TEST_CONTEXT || process.env.MARVIS_BLOCK_SIG_TEST === "1"
+}
+function hashText(text) {
+  return createHash("sha1").update(String(text || "")).digest("hex").slice(0, 16)
+}
+
 const CONTENT_FILTER_HINT =
   "上游内容过滤拦截：系统提示词首句被当成了身份指纹（不是密钥或登录问题）。" +
   "插件不再替你猜「哪句能过」—— 上游的黑名单一直在长，今天能过的改写明天就被加进去。" +
   "首行请自己写一句：设置 → 插件 → 本插件「选项」把「提示词首行替换」换成你的话" +
   "（别写任何 agent 产品名），再打开卡片上的「每个请求都改写首行」；只想被拦后兜底就保持默认。" +
-  "还是被拦就把 system 首行原样带到 QQ 群 451129479。"
+  "还是被拦就把 system 首行原样贴到插件的 issue：https://github.com/try2223/magpie-marvis-2api/issues 。"
 
 // ── 首行兜底（插件选项 firstLine）────────────────────────────────────
 //
@@ -86,8 +100,22 @@ const CONTENT_FILTER_HINT =
 // 老版本存下的 `{ "firstLine": { "text": "…", "mode": "…" } }` 仍然读。
 // 留空 = 内置兜底句。整行替换：只换 system 消息的第一行，第二行起原样。
 
-/** 内置兜底首行：不含任何 agent 产品名（实测 200） */
-const FALLBACK_FIRST_LINE = "You are Marvis, Tencent's AI assistant."
+/**
+ * 设备 qimei 模式开关（`qimei_fresh`，默认关）：
+ *   false → 用固定设备（面板页填的：账号单独 / 全局默认），没填则自动走每请求新 qimei
+ *   true  → 忽略固定设备，**强制每个请求现申请一枚新 qimei36**（备用方案）
+ */
+function qimeiFreshOption(input) {
+  try {
+    const v = input?.magpie?.option?.(PROVIDER, "qimei_fresh")
+    return v === true
+  } catch {
+    return false
+  }
+}
+
+/** 内置兜底首行：官方客户端 system 首段（`# 角色定位` 下那一句起）；不含任何 agent 产品名 **/
+const FALLBACK_FIRST_LINE = "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。"
 
 
 /**
@@ -153,7 +181,9 @@ function withFirstLine(messages, text) {
   const out = messages.map((message) => {
     if (touched) return message
     if (!message || typeof message !== "object") return message
-    if (message.role !== "system" || typeof message.content !== "string") return message
+    // system 与 developer 都算「身份/指令」消息（codex 这类客户端用 developer，issue #32）
+    const role = message.role
+    if ((role !== "system" && role !== "developer") || typeof message.content !== "string") return message
     touched = true
     const line = firstLineOf(message.content)
     return { ...message, content: text + message.content.slice(line.length) }
@@ -179,6 +209,21 @@ function withFirstLine(messages, text) {
  * @param {string} text  要写进去的第一行（整行替换，行内其余内容与后续行不动）
  * @returns {object} 改过的**新对象**，或原对象（没得改）
  */
+function hasRewritableSystem(json) {
+  if (!json || typeof json !== "object") return false
+  if (Array.isArray(json.messages)) {
+    for (const m of json.messages) {
+      if (m && typeof m === "object" && (m.role === "system" || m.role === "developer") && typeof m.content === "string" && m.content.trim()) return true
+    }
+  }
+  if (typeof json.instructions === "string" && json.instructions.trim()) return true
+  if (typeof json.system === "string" && json.system.trim()) return true
+  if (Array.isArray(json.system)) {
+    for (const b of json.system) if (b && b.type === "text" && typeof b.text === "string" && b.text.trim()) return true
+  }
+  return false
+}
+
 function withFirstLineInBody(json, text) {
   if (!json || typeof json !== "object") return json
   let out = json
@@ -272,6 +317,51 @@ function errorResponse(status, code, message, headers = {}) {
 }
 
 /**
+ * 处理 magpie 的图像生成请求（/v1/images/generations）。
+ *
+ * magpie 的 draw 把请求打到插件 baseURL + /images/generations，**经插件的 fetch**；
+ * 我们转去 Marvis 的 A2A vedas.image（见 src/marvis/image.mjs）。
+ * 响应是标准 OpenAI images 形状：{ created, data: [{ b64_json }] }。
+ * 失败按模型级 / 服务级分：缺 prompt 400、风控 429、任务失败 502、登录过期 503。
+ *
+ * @param {{ openid: string, accessToken: string, guid?: string, loginType?: string }} creds
+ * @param {RequestInit} init
+ * @param {string} url
+ */
+async function handleImageRequest(creds, init, url) {
+  if (/\/images\/edits\b/.test(url)) {
+    return errorResponse(400, "unsupported_operation", "文生图暂不支持编辑（images/edits），请用 images/generations。")
+  }
+  let body = init?.body
+  let json = null
+  if (typeof body === "string") {
+    try {
+      json = JSON.parse(body)
+    } catch {
+      /* 下面统一报错 */
+    }
+  }
+  if (!json || typeof json !== "object") {
+    return errorResponse(400, "invalid_request", "图像生成请求体不是 JSON")
+  }
+  try {
+    const images = await generateImages(creds, { prompt: json.prompt, size: json.size, n: json.n, signal: init?.signal })
+    return new Response(
+      JSON.stringify({ created: Math.floor(Date.now() / 1000), data: images.map((image) => ({ b64_json: image.base64 })) }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    )
+  } catch (err) {
+    if (err instanceof ImageError) {
+      // 登录失效要带 X-Magpie-Sign-In: expired —— 宿主据此只把这个账号标为失效，
+      // 不把它当「整个 provider 挂了」去冷却其它还有额度的账号
+      return errorResponse(err.status, err.code, err.message, err.signIn ? { "X-Magpie-Sign-In": err.signIn } : {})
+    }
+    if (err?.name === "AbortError") throw err
+    return errorResponse(502, "image_failed", `文生图失败：${err?.message ?? err}`)
+  }
+}
+
+/**
  * 把会被上游内容过滤拦下的身份句改写成能放行的形态。
  *
  * ⚠ 只改 system 消息**第一行**里的身份短语 —— 那是上游唯一会拦的位置；
@@ -309,7 +399,7 @@ function systemFirstLineOf(bodyString) {
 //   TABLE 是**对外展示目录**，不是「上游可用集合」：`app-auto` / `file-auto` /
 //   `computer-auto` / `browser-auto` 这类旧真实槽位不在 TABLE 里，上游却仍然 200。
 //   拿 TABLE 做 allowlist 会把它们本地 404 掉（0.2.21 的事故）。
-//   准入只查 `isUnavailableModel`（明确不可用名单，当前只有 `kimi-k2.5`），其余交给上游判。
+//   准入只查 `isUnavailableModel`（明确不可用名单：0.4.0 起是 6 个 4130001 槽位），其余交给上游判。
 
 /** 请求体里到底有没有指定模型（空 / null 的交回上游判） */
 function hasModelId(value) {
@@ -319,7 +409,7 @@ function hasModelId(value) {
 /**
  * 明确不可用的模型：**本地** 404，不出网、不 fallback。
  *
- * 只对 `isUnavailableModel` 命中名单的模型生效（当前只有 `kimi-k2.5`）。
+ * 只对 `isUnavailableModel` 命中名单的模型生效（0.4.0 起：claude/gpt/glm-5v-thinking/memory-compress 6 个）。
  * TABLE 外的旧真实槽位不归这里管 —— 它们照常出网，可用性由上游响应决定。
  *
  * 为什么是 404 而不是 401/500（AGENTS 坑 6）：
@@ -364,6 +454,12 @@ export function loaderHook(input, options = {}) {
         const firstLine = firstLineOption(input, options)
         const url = typeof target === "string" ? target : target instanceof URL ? target.href : target.url
 
+        // 文生图（插件供图）：magpie 的 draw 把 /images/generations 打到插件的 baseURL 上。
+        // 这条不走模型网关：转去 A2A vedas.image（src/marvis/image.mjs），返回 OpenAI images 形状。
+        if (/\/images\/(?:generations|edits)\b/.test(url)) {
+          return handleImageRequest(creds, init, url)
+        }
+
         // 非补全请求（/models 之类）原样放行 —— 上游没有这个端点，交给上层兜底。
         // 三种补全协议都要进来：/chat/completions、/messages（Anthropic）、/responses，
         // 否则那两种协议下「每个请求都改写首行」等于空操作（issue #62）。
@@ -384,6 +480,7 @@ export function loaderHook(input, options = {}) {
             // ⚠ 用**最终要发的 body**（payload）而不是原始 init.body：
             //   重试时 payload 里的 model 才是真正发出去的那个，归一也在这里一次做完。
             const requestMeta = requestIdentity(payload)
+            requestMeta.qimeiFresh = qimeiFreshOption(input)
             headers = await llmHeaders(creds, requestMeta)
           } catch (err) {
             throw new HeaderUnavailable(err?.message ?? String(err))
@@ -456,8 +553,15 @@ export function loaderHook(input, options = {}) {
             '"model"\\s*:\\s*"(' + KNOWN_WIRE_MODELS.map((m) => m.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ')"',
             "g",
           )
+          // 同家族尾缀（official/external/h20…）也回显成请求的展示名：
+          // 上游按节点返回不同尾缀，宿主拿它一比就标「换成了别的模型」（issue #33）。
+          const familyRe = /"model"\s*:\s*"([^"]+)"/g
           const patch = (text) =>
-            text.replace(wireRe, `"model":${JSON.stringify(model)}`)
+            text
+              .replace(wireRe, `"model":${JSON.stringify(model)}`)
+              .replace(familyRe, (whole, found) =>
+                sameModelFamily(found, model) ? `"model":${JSON.stringify(model)}` : whole,
+              )
           let carry = ""
           const stream = new TransformStream({
             transform(chunk, ctrl) {
@@ -519,12 +623,16 @@ export function loaderHook(input, options = {}) {
             requestJson = json
             let changed = false
             const canonical = canonicalModelId(json.model)
+            if (canonical === IMAGE_SLOT) {
+              // 图像生成模型不能当对话模型用：本地 404（模型级错误，不打死账号）。
+              return errorResponse(404, "model_unavailable", `${IMAGE_SLOT} 是图像生成模型：请在 magpie 的「图像生成」里选它，不要用于对话。`)
+            }
             if (canonical !== json.model) {
               json.model = canonical
               changed = true
             }
             if (hasModelId(json.model) && isUnavailableModel(json.model)) {
-              // 明确不可用名单（当前只有 kimi-k2.5）：本地挡掉，不出网、不 fallback。
+              // 明确不可用名单（0.4.0 起 6 个 4130001 槽位）：本地挡掉，不出网、不 fallback。
               unavailableModel = String(json.model)
             }
             if (unavailableModel === null) {
@@ -567,6 +675,34 @@ export function loaderHook(input, options = {}) {
           return modelUnavailableResponse(unavailableModel)
         }
 
+        // 设备级本地冷却：4100404 之后的一段时间里不再向 Marvis 上游发请求（越打越狠），
+        // 直接 429 + Retry-After 让宿主换号/等。冷却梯子见 fingerprint.mjs 的注释。
+        const coolLeft = riskCooldownLeft(creds.openid)
+        if (coolLeft > 0) {
+          const secs = Math.max(1, Math.ceil(coolLeft / 1000))
+          return errorResponse(
+            429,
+            "risk_blocked",
+            `上游风控拦截（4100404）后的本地冷却中，还有约 ${Math.ceil(coolLeft / 60000)} 分钟`
+              + "（冷却期内不再向 Marvis 上游发请求）。已交给宿主换下一个账号或稍后再试。",
+            { "retry-after": String(secs) },
+          )
+        }
+
+        // 同签名 60 秒内已被判 403 content_filter：本地直接回，不再打上游（issue #32 的 33 连打）
+        const blockSig = `${body ? String(body).length : 0}:${hashText(originalBody || body || "")}`
+        if (blockSigEnabled()) {
+          const nowMs = Date.now()
+          for (const [k, at] of blockedSignatures) if (nowMs - at > BLOCKED_SIG_TTL_MS) blockedSignatures.delete(k)
+          if (blockedSignatures.has(blockSig)) {
+            return errorResponse(
+              403,
+              "content_filtered",
+              CONTENT_FILTER_HINT + "\n\n上游原文：（同一请求 60 秒内已被判 403，本地短路，未再请求上游）\n兜底：skipped",
+            )
+          }
+        }
+
         let response
         try {
           response = await callUpstream(body)
@@ -578,6 +714,9 @@ export function loaderHook(input, options = {}) {
         }
 
         if (response.ok) {
+          try {
+            clearRiskCooldown(creds.openid)
+          } catch { /* 清计时失败不影响请求 */ }
           // 回显**展示名**而不是线上槽位名：插件对外声明的 id 是
           // deepseek-v4-1-flash-261017，实际发给上游的是槽位 main-auto，
           // 上游回的 model 又是 "default" —— 三种名字混在一起，宿主会误判成「换了模型」。
@@ -586,7 +725,55 @@ export function loaderHook(input, options = {}) {
           // `hy4-flash`），也可能是不含模型信息的占位符（`"default"`）。后者才需要回显，
           // 前者是**真实信号**（说明这个槽位背后换了模型），必须原样透传，不能被我们抹掉。
           const shown = wire ? (DISPLAY_BY_SLOT[wire] ?? canonicalModelId(wire)) : null
-          return echoRequestedModel(normalizeStreaming(response), shown || wire)
+          // 上游响应头 marvis-actual-model 会写这次真正落到的模型（尤其 main-auto 这种动态路由）。
+          // 读出来：落点跟请求的槽位不一样就在日志里记一行，并透出 x-marvis-actual-model 给客户端。
+          const actualModel = String(response.headers.get("marvis-actual-model") || "").trim()
+          if (actualModel && wire && actualModel !== wire) {
+            try {
+              // 同家族（official/external/h20…）只是后端节点不同，不当作「换了模型」
+              console.error(
+                sameModelFamily(actualModel, wire)
+                  ? `[marvis] 实际落点（同族）：${wire} → ${actualModel}`
+                  : `[marvis] 实际落点：${wire} → ${actualModel}`,
+              )
+            } catch { /* 没有 console 就算了 */ }
+          }
+          const out = echoRequestedModel(normalizeStreaming(response), shown || wire)
+          // ⚠ 这个头是给**宿主**看的：magpie 流式响应不解析 SSE，直接拿 x-marvis-actual-model
+          // 跟请求的模型名比，一旦名字不同就标 swapped（issue #33 / #34）。
+          // 所以头里要放**展示名**；上游原名另放 x-marvis-upstream-model 供排查。
+          // 0.5.6a：上游**没回**这个头时也要写展示名 —— 否则宿主拿线上槽位名当"实际"，
+          // 依旧会标 swapped（issue #34 里 dsh 那 37 条就是这个情况）。
+          const sameFamily = Boolean(actualModel && wire) && sameModelFamily(actualModel, wire)
+          // 同族时优先用「家族反查出来的展示名」：有些槽位的展示名本身就是线上名
+          // （`deepseek-v4.1-flash-official`），照抄会让宿主以为换了模型（issue #34）。
+          const familyDisplay = sameFamily ? displayForFamily(actualModel) : null
+          const shownActual = actualModel
+            ? (sameFamily ? (familyDisplay || shown || wire) : actualModel)
+            : (familyDisplay || shown || wire || "")
+          if (!shownActual) return out
+          try {
+            const hs = new Headers(out.headers)
+            hs.set("x-marvis-actual-model", shownActual)
+            if (actualModel && shownActual !== actualModel) hs.set("x-marvis-upstream-model", actualModel)
+            // 诊断：一条请求一行，定位「宿主到底看到了什么」（issue #34 只读环境拿不到响应头）
+            try {
+              const streaming = /text\/event-stream/i.test(response.headers.get("content-type") || "")
+              console.error(
+                "[marvis] hdr " +
+                  JSON.stringify({
+                    wire,
+                    upstream: actualModel || null,
+                    shown: shownActual,
+                    sameFamily,
+                    streaming,
+                  }),
+              )
+            } catch { /* 没有 console 就算了 */ }
+            return new Response(out.body, { status: out.status, statusText: out.statusText, headers: hs })
+          } catch {
+            return out
+          }
         }
 
         // —— 错误分流：只读 **错误** 的 body（成功响应绝不读，见文件头 ⚠）——
@@ -618,6 +805,18 @@ export function loaderHook(input, options = {}) {
           //   会让同一 provider 下的其它还有额度的账号一起被停用。
           //   4xx 才会被当成「这个账号这次不行」，按路由换下一个账号。
           //   风控本身是设备/出口级的，换账号多半也没用，但至少不会连坐。
+          //
+          // 0.4.2 起不再自动换设备：只记本地冷却。换设备/去留由用户在面板「Marvis QIMEI36」页决定
+          let rotatedNote = ""
+          /** @type {Record<string,string>} */
+          let riskHeaders = {}
+          try {
+            const cd = noteRiskCooldown(creds.openid)
+            if (cd.ms > 0) {
+              rotatedNote = `本地冷却 ${Math.round(cd.ms / 60000)} 分钟（期间不再向上游发请求）。如需换设备：到面板的「Marvis QIMEI36」页面换一枚（留空 = 每请求新申请）。`
+              riskHeaders = { "retry-after": String(Math.max(1, Math.ceil(cd.ms / 1000))) }
+            }
+          } catch { /* 冷却记录失败不影响这次的 429 */ }
           return errorResponse(
             429,
             "risk_blocked",
@@ -625,7 +824,9 @@ export function loaderHook(input, options = {}) {
               + "不是登录失效、也不是密钥错。"
               + "偶发一次交给宿主重试即可；如果连续每次都是这句，说明这台机器或出口 IP 被盯上了 —— "
               + "停几分钟别并发打，或换个网络出口。同一设备上的多个账号会一起被拦，换账号无效。"
+              + rotatedNote
               + `原始返回：${text.slice(0, 300)}`,
+            riskHeaders,
           )
         }
         if (MODEL_ISSUE.test(text) || response.status === 404) {
@@ -637,13 +838,34 @@ export function loaderHook(input, options = {}) {
         //   而 403 + 这个组合目前只出现在内容过滤上（模型无权限是 400「无效模型id」）。
         //   宁可多给一句「进群」，也不要把人甩回宿主那句「API 密钥无效」。
         if (response.status === 403 && /非法请求|permission_error/i.test(text)) {
-          // 兜底：把 system 首行换成**用户自己写的那句**（选项「提示词首行替换」；留空 = 内置兜底句）
+          // 兜底：把 system/developer 首行换成**用户自己写的那句**（选项「提示词首行替换」；留空 = 内置兜底句）
           // 重试一次。已经是那句就不白试（省一次请求，也不掩盖真问题）。
-          if (firstLine.mode === "blocked" && requestJson && systemFirstLine !== firstLine.text) {
+          const rewritable = requestJson ? hasRewritableSystem(requestJson) : false
+          let fallback = rewritable ? "retried" : "not_applicable"
+          if (firstLine.mode === "blocked" && requestJson && rewritable && systemFirstLine !== firstLine.text) {
             const retried = await retryWithFallbackFirstLine(requestJson)
             if (retried) return retried
+            fallback = "retried_still_blocked"
           }
-          return errorResponse(403, "content_filtered", CONTENT_FILTER_HINT)
+          // 记下签名：60 秒内同样的字节再来就直接本地短路（issue #32）
+          if (blockSigEnabled()) blockedSignatures.set(blockSig, Date.now())
+          const upstreamSnippet = text.replace(/\s+/g, " ").slice(0, 200)
+          // 上游原文进 magpie 日志（同一签名 60 秒只打一次），issue #32 需要的"上游 body 前 300 字"
+          if (blockSigEnabled() && !loggedSigs.has(blockSig)) {
+            loggedSigs.add(blockSig)
+            try { console.error(`[marvis] 403 非法请求 fallback=${fallback} body=${upstreamSnippet}`) } catch {}
+          }
+          // MARVIS_403_RETRYABLE=1：把这类 403 当"临时状态"回 429 + Retry-After，让客户端退避重试而不是判死
+          const retryable = process.env.MARVIS_403_RETRYABLE === "1" || process.env.MARVIS_403_RETRYABLE === "true"
+          return errorResponse(
+            retryable ? 429 : 403,
+            retryable ? "content_filtered_retryable" : "content_filtered",
+            CONTENT_FILTER_HINT +
+              `\n\n上游原文：${upstreamSnippet}` +
+              `\n兜底：${fallback}` +
+              (retryable ? "\n（按 MARVIS_403_RETRYABLE 当作临时状态返回 429，建议 60 秒后重试）" : ""),
+            retryable ? { "retry-after": "60" } : {},
+          )
         }
         // 上游「输入太长」：**必须转成 5xx**，否则宿主把它当客户端错误直接回给对话，
         // 不会换下一家。实测同一份 49 万 tokens 的请求，上一发 200、这一发
@@ -668,7 +890,7 @@ export function loaderHook(input, options = {}) {
 }
 
 export { DEFAULT_MODEL, credsOf }
-import { randomUUID } from "node:crypto"
+import { randomUUID, createHash } from "node:crypto"
 
 /**
  * 从 magpie 传进来的 init.body 里取 model，并生成一组会话身份。
@@ -687,11 +909,11 @@ function requestIdentity(bodyText) {
   } catch {
     /* 解析不了就用默认值 */
   }
-  const id = randomUUID()
+  const id = randomUUID().replace(/-/g, "")
   return {
     scene: "agent_chat",
     agentTag: "main",
-    conversationId: id,
+    conversationId: "conv_" + id,
     responseId: "resp_" + id,
     // ⚠ 必须归一：这个值会进 `Ual-Access-MarvisExt` 里的 bus_info，
     //   而上游要求 **bus_info.model 与请求体 model 一字不差**，否则 403 4100404。

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Marvis</title>
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; height: 100%; }
+  body { display: grid; place-items: center; font: 13px/1.6 -apple-system, "Segoe UI", system-ui, "Noto Sans SC", sans-serif;
+         background: var(--magpie-bg, #0f141b); color: var(--magpie-fg, #e8eef7); }
+  .box { text-align: center; opacity: .8; max-width: 420px; padding: 0 16px; }
+</style>
+</head>
+<body>
+  <div class="box"><b>Marvis</b><div id="said">正在连接本地服务…</div></div>
+  <script src="_magpie/bridge.js"></script>
+  <script src="boot.js"></script>
+</body>
+</html>

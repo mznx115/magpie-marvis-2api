@@ -5,7 +5,7 @@
     "marvis"
   ],
   "summary": {
-    "en": "The DeepSeek V4.1 Flash, DeepSeek V4 Pro, DeepSeek V4 Flash, Hy3, Claude Sonnet/Opus 4.6, GPT-5.4 and HY-Vision 2.0 instruct models behind Tencent Marvis, called straight through its model gateway with your QQ / WeChat sign-in — no API key to paste.",
-    "zh": "把腾讯 Marvis 背后的 DeepSeek V4.1 Flash、DeepSeek V4 Pro、DeepSeek V4 Flash、Hy3、Claude Sonnet/Opus 4.6、GPT-5.4、HY-Vision 2.0 instruct 接进 magpie，用你的 QQ / 微信登录态直连它的模型网关，不用粘贴 key。"
+    "en": "17 models — DeepSeek V4.1 Flash, DeepSeek V4 Pro, DeepSeek V4 Flash, Hy4 / Hy4 flash, HY-Vision 2.0 instruct, 5 auto routes and more — behind Tencent Marvis, called straight through its model gateway with your QQ / WeChat sign-in — no API key to paste.",
+    "zh": "把腾讯 Marvis 背后的 17 个模型（DeepSeek V4.1 Flash、DeepSeek V4 Pro、DeepSeek V4 Flash、Hy4 / Hy4 flash、HY-Vision 2.0 instruct、5 个 auto 路由等）接进 magpie，用你的 QQ / 微信登录态直连它的模型网关，不用粘贴 key。"
   }
 }

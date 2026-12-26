@@ -22,10 +22,11 @@ if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 19)) {
 
 // SEA 打包后 process.execPath 是可执行文件本身；源码运行用模块所在目录
 const IS_SEA = Boolean(process.getBuiltinModule?.("node:sea")?.isSea?.())
-const HERE =
-  process.env.MARVIS_HOME || (IS_SEA ? dirname(process.execPath) : dirname(fileURLToPath(import.meta.url)))
+const CODE_DIR = IS_SEA ? dirname(process.execPath) : dirname(fileURLToPath(import.meta.url))
+// MARVIS_HOME 只改数据目录（账号 / 缓存）；web/admin.html 等代码资源始终跟脚本或 EXE 走
+const DATA_DIR = process.env.MARVIS_HOME || CODE_DIR
 // 设备指纹缓存与账号文件同目录（插件原先把缓存写在 magpie 配置目录）
-process.env.MAGPIE_CONFIG = process.env.MAGPIE_CONFIG || HERE
+process.env.MAGPIE_CONFIG = process.env.MAGPIE_CONFIG || DATA_DIR
 
 const HOST = process.env.HOST || "127.0.0.1"
 const PORT = Number(process.env.PORT || 8787)
@@ -33,12 +34,12 @@ const MAX_BODY = 64 * 1024 * 1024
 const LOGIN_TTL_MS = 30 * 60_000
 const QUOTA_TTL_MS = 60_000
 
-let ACCOUNTS_FILE = process.env.MARVIS_ACCOUNTS || join(HERE, "accounts.json")
+let ACCOUNTS_FILE = process.env.MARVIS_ACCOUNTS || join(DATA_DIR, "accounts.json")
 // esbuild 构建 EXE 时用 define 内嵌 HTML；源码运行时读磁盘文件
 const ADMIN_HTML =
   typeof __ADMIN_HTML__ === "string"
     ? __ADMIN_HTML__
-    : readFileSync(join(HERE, "web", "admin.html"), "utf8")
+    : readFileSync(join(CODE_DIR, "web", "admin.html"), "utf8")
 
 // 插件延迟加载：1) 先设好 MAGPIE_CONFIG 给指纹缓存；2) 避免顶层 await（esbuild 打 CJS 需要）
 let runtimeCache = null

@@ -121,6 +121,26 @@ async function assertLocalModelUnavailable(res, calls) {
 // ① 未知 / 已失效模型：本地 404，不出网
 // ─────────────────────────────────────────────────────────────
 
+test("0.4.0 关闭的 6 个 4130001 槽位：本地 404、fetch 0 次", async () => {
+  for (const model of [
+    "claude-sonnet-4-6",
+    "claude-opus-4-6",
+    "claude-opus-4-6-thinking",
+    "gpt-5.4",
+    "glm-5v-turbo-thinking",
+    "memory-compress",
+  ]) {
+    const s = stubFetch(() => upstreamOk())
+    try {
+      const req = requestFor(model, false)
+      const res = await (await loaderOf()).fetch(req.url, req.init)
+      await assertLocalModelUnavailable(res, s.calls)
+    } finally {
+      s.restore()
+    }
+  }
+})
+
 test.skip("kimi-k2.5（stream:true）→ 本地 404，fetch 0 次（旧实现会出网并透出 500）", async () => {
   // 上游对 kimi-k2.5 的真实反应：5104002 RPC 500 —— 宿主会当可重试故障，连打 8 次
   const s = stubFetch(() => upstreamError(500, { code: 5104002, msg: "RPC error" }))
@@ -130,6 +150,7 @@ test.skip("kimi-k2.5（stream:true）→ 本地 404，fetch 0 次（旧实现会
     await assertLocalModelUnavailable(res, s.calls)
   } finally {
     s.restore()
+    delete process.env.MARVIS_BLOCK_SIG_TEST
   }
 })
 
@@ -146,7 +167,7 @@ test.skip("kimi-k2.5（stream:false）→ 本地 404，fetch 0 次", async () =>
 
 test("TABLE 外其他模型不本地拦截：出网 1 次，由上游 4130001 归入 404", async () => {
   // 这些只是「不在展示目录里」，不等于上游失效 —— 必须真的问上游。
-  for (const model of ["not-a-model", "glm-5v-turbo-thinking", "memory-compress"]) {
+  for (const model of ["not-a-model", "some-custom-slot"]) {
     const s = stubFetch(() => upstreamError(400, { code: 4130001, msg: "无效模型id" }))
     try {
       const req = requestFor(model, false)
@@ -358,7 +379,7 @@ test("system prompt 命中 DSH 标识句 + 上游 403 → 改判成可读的 con
     assert.equal(res.status, 403)
     const out = await res.json()
     assert.equal(out.error.code, "content_filtered", "命中标识句时要给出能指路的错误码")
-    assert.match(out.error.message, /QQ 群 451129479/, "要给出拿修复方法的入口")
+    assert.match(out.error.message, /github\.com\/try2223\/magpie-marvis-2api\/issues/, "要给出反馈 / issue 入口")
     assert.match(out.error.message, /不是密钥或登录问题/, "要纠正「API 密钥无效」这个误导")
   } finally {
     s.restore()
@@ -376,7 +397,7 @@ test("任何 403「非法请求」都给 content_filtered —— 不再按指纹
     assert.equal(res.status, 403)
     const out = await res.json()
     assert.equal(out.error?.code, "content_filtered", "普通 system prompt + 403 非法请求也要指路")
-    assert.match(out.error.message, /QQ 群 451129479/)
+    assert.match(out.error.message, /github\.com\/try2223\/magpie-marvis-2api\/issues/)
     assert.match(out.error.message, /不是密钥或登录问题/)
   } finally {
     s.restore()
@@ -604,7 +625,7 @@ test("默认 blocked：403 后换兜底首行重试一次，第二次仍 403 才
     const retried = JSON.parse(s.calls[1].init.body)
     assert.equal(
       retried.messages[0].content,
-      "You are Marvis, Tencent's AI assistant.\nExtra line stays.",
+      "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。\nExtra line stays.",
       "兜底句不含任何 agent 产品名；第二行原样保留",
     )
     assert.equal(res.status, 403)
@@ -631,7 +652,7 @@ test("默认 blocked：重试成功时直接把 200 交给宿主（用户看不�
     assert.equal(res.status, 200)
     assert.equal(s.calls.length, 2)
     const retried = JSON.parse(s.calls[1].init.body)
-    assert.equal(retried.messages[0].content, "You are Marvis, Tencent's AI assistant.", "自定义首句救不了时，换兜底句")
+    assert.equal(retried.messages[0].content, "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。", "自定义首句救不了时，换兜底句")
   } finally {
     s.restore()
   }
@@ -659,7 +680,7 @@ test("403 时首行已经是用户那句 → 不重试（只打一次）", async
   try {
     const req = requestFor("DeepSeek-V4.1flash-1017")
     const body = JSON.parse(req.init.body)
-    body.messages = [{ role: "system", content: "You are Marvis, Tencent's AI assistant." }, ...body.messages]
+    body.messages = [{ role: "system", content: "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。" }, ...body.messages]
     req.init.body = JSON.stringify(body)
     const res = await (await loaderOf()).fetch(req.url, req.init)
     assert.equal(res.status, 403)
@@ -776,7 +797,7 @@ test("403 兜底也认顶层 system：换掉首行重试一次", async () => {
     const res = await (await loaderOf()).fetch(req.url, req.init)
     assert.equal(res.status, 200, "第二次成功就把 200 交给宿主")
     assert.equal(s.calls.length, 2)
-    assert.equal(JSON.parse(s.calls[1].init.body).system, "You are Marvis, Tencent's AI assistant.\nSecond line stays.")
+    assert.equal(JSON.parse(s.calls[1].init.body).system, "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。\nSecond line stays.")
   } finally {
     s.restore()
   }
@@ -841,9 +862,133 @@ test("text 留空 / 选项形状不对 → 用内置兜底句，绝不让请求�
       req.init.body = JSON.stringify(body)
       const res = await (await loaderOf(options)).fetch(req.url, req.init)
       assert.equal(res.status, 200, `配置写错也要能跑：${JSON.stringify(options)}`)
-      assert.equal(JSON.parse(s.calls[1].init.body).messages[0].content, "You are Marvis, Tencent's AI assistant.")
+      assert.equal(JSON.parse(s.calls[1].init.body).messages[0].content, "你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。你的核心职责是充当用户与当前运行环境之间的智能交互中枢。你具备强大的上下文理解能力，不仅拥有广博的通用知识、擅长逻辑分析和代码辅助，更能根据当前配置调度可用的 Sub-Agents、Skills、Tools，高效执行文件管理、系统配置、文档问答、信息检索等任务。")
     } finally {
       s.restore()
     }
+  }
+})
+
+test("上游响应头 marvis-actual-model 透出为 x-marvis-actual-model（实际落点）", async () => {
+  const s = stubFetch(
+    () =>
+      new Response(
+        JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion",
+          model: "deepseek-v4.1-flash-official",
+          choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json", "marvis-actual-model": "deepseek-v4.1-flash-official" },
+        },
+      ),
+  )
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017")
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    // 同族（-official 只是节点）→ 头里给**展示名**，宿主才不会标 swapped（issue #34）；
+    // 上游原名另放 x-marvis-upstream-model 供排查。
+    assert.equal(res.headers.get("x-marvis-actual-model"), "DeepSeek-V4.1flash-1017")
+    assert.equal(res.headers.get("x-marvis-upstream-model"), "deepseek-v4.1-flash-official")
+    const out = await res.json()
+    assert.equal(out.choices[0].message.content, "pong")
+  } finally {
+    s.restore()
+  }
+})
+
+// ─────────────────────────────────────────────────────────────
+// issue #32：403 的错误信息要能定位（上游原文 + 兜底状态），并且同签名 60s 短路
+// ─────────────────────────────────────────────────────────────
+
+test("403 content_filtered 的错误里带上游原文与兜底状态", async () => {
+  const s = stubFetch(() => upstreamError(403, { code: 4100406, msg: "非法请求" }))
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017", false)
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 403)
+    const payload = await res.json()
+    assert.match(payload.error.message, /上游原文/)
+    assert.match(payload.error.message, /兜底：not_applicable/)
+  } finally {
+    s.restore()
+  }
+})
+
+test("403 同签名第二次直接短路（不再打上游）", async () => {
+  process.env.MARVIS_BLOCK_SIG_TEST = "1"
+  const uniq = "same-bytes-" + Date.now()
+  const s = stubFetch(() => upstreamError(403, { code: 4100406, msg: "非法请求" }))
+  try {
+    const describe = await loaderOf()
+    const mk = () => ({
+      url: CHAT_URL,
+      init: {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ model: "DeepSeek-V4.1flash-1017", messages: [{ role: "user", content: uniq }] }),
+      },
+    })
+    const first = await describe.fetch(mk().url, mk().init)
+    assert.equal(first.status, 403)
+    const before = s.calls.length
+    const second = await describe.fetch(mk().url, mk().init)
+    assert.equal(second.status, 403)
+    const payload = await second.json()
+    assert.match(payload.error.message, /本地短路/)
+    assert.equal(s.calls.length, before, "第二次不应再打上游")
+  } finally {
+    s.restore()
+  }
+})
+
+test("issue #34：真换了模型时 x-marvis-actual-model 仍透传上游原值（不掩盖信号）", async () => {
+  const s = stubFetch(
+    () =>
+      new Response(
+        JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion",
+          model: "hy4-flash",
+          choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+        }),
+        { status: 200, headers: { "content-type": "application/json", "marvis-actual-model": "hy4-flash" } },
+      ),
+  )
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017")
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get("x-marvis-actual-model"), "hy4-flash")
+    assert.equal(res.headers.get("x-marvis-upstream-model"), null)
+  } finally {
+    s.restore()
+  }
+})
+
+test("issue #34：上游没给 marvis-actual-model 时，响应头也要写展示名（不能漏线上槽位名）", async () => {
+  const s = stubFetch(
+    () =>
+      new Response(
+        JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion",
+          model: "deepseek-v4.1-flash-external",
+          choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      ),
+  )
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017")
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get("x-marvis-actual-model"), "DeepSeek-V4.1flash-1017")
+    assert.equal(res.headers.get("x-marvis-upstream-model"), null)
+  } finally {
+    s.restore()
   }
 })

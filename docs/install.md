@@ -10,14 +10,14 @@
 ```
 插件本体        装上去就有（额度、模型列表、对外模型、首行改写都在里面）
 登录态          你自己 QQ/微信 登录一次（30 天，自动续）
-出票            内建，不需要配（0.2.85 起）
-qimei36         内建，按账号自动派生（0.2.85 起）
+出票            内建，不需要配（0.4.10 起纯 JS 现签）
+qimei36         面板「Marvis」页面填（官方那枚）或留空（每请求新申请）
 ```
 
 搞定后：额度可见、模型可选、对话能通、每日额度 1000 万计费 token。
 
 **出票不需要你做任何事。** 插件里有一份纯 JS 实现，装完直接用。
-第一次对话会慢一点（约 600ms 申请设备指纹），之后都是毫秒级。
+QIMEI36 默认每请求现申请一枚（约 50–200ms）；在面板「Marvis」页面填一枚官方 QIMEI36 就更快（省掉申请）。
 
 ---
 
@@ -25,8 +25,8 @@ qimei36         内建，按账号自动派生（0.2.85 起）
 
 ```bash
 # ① 下载 Release 里的 zip，解开指向目录（不需要 git、不需要 npm 账号）
-unzip magpie-marvis-2api-0.2.97.zip -d ~/magpie-marvis-2api-0.2.97
-magpie plugin add ~/magpie-marvis-2api-0.2.97
+unzip magpie-marvis-2api-0.5.0.zip -d ~/magpie-marvis-2api-0.5.0
+magpie plugin add ~/magpie-marvis-2api-0.5.0
 
 # ② 直接从 GitHub
 magpie plugin add github:try2223/magpie-marvis-2api
@@ -38,7 +38,7 @@ magpie plugin add github:try2223/magpie-marvis-2api
 ```bash
 magpie plugin list
 # magpie-marvis-2api  on
-#   marvis (腾讯 Marvis TENCENT, 8 models)  not signed in
+#   marvis (腾讯 Marvis TENCENT, 17 models)  not signed in
 ```
 
 ---
@@ -48,69 +48,36 @@ magpie plugin list
 **插件内建了纯 JS 实现，装完直接用。** 不需要 python、不需要 curl、不需要 dll、
 不需要任何环境变量。
 
-第一次对话会慢一点（约 600ms，在向上游申请设备指纹），之后每次 0.7ms，
-magpie 重启后读回磁盘缓存 3ms。
+- 每次请求：`uskey` 按本次 bus_info 本地现签（< 1ms）
+- `qimei36`：面板「Marvis」页面填了（账号单独 / 全局默认）→ 直接用；没填 → **每次请求现申请一枚**（约 50–200ms）
 
-### 可选：让 Windows 客户端替你出票
+### 设备指纹（qimei36）
 
-如果这台机器装了 Marvis 客户端，可以把它的 4 个文件放进插件目录的 `native/`，
-插件会优先用它们（比内置实现更快，且用的是真实设备）：
+2026-12-23 上游新规「qimei36 刚申请就要用上」：同一枚新 qimei **复用 1~3 次**就会被 4100404。
+所以**不填就每请求现申请一枚新 qimei**；**长期稳定：面板「Marvis」页面填官方客户端那枚**（可全局，也可给单个账号单独设）。
+获取方法与规则见根目录 README「设备指纹（qimei36）怎么来」。
 
-```powershell
-mkdir <插件目录>\native
-copy "C:\Program Files\Tencent\Marvis\Application\<版本>\win32-native\*" <插件目录>\native\
-```
+### 出票桥（不需要）
 
-需要的 4 个文件：`beacon_napi.node`、`beacon_wrapper.dll`、`beacon_sdk.dll`、`qimei.dll`。
-
-**不拷也没关系**，内置实现一样能跑。
-
-### 可选：自建出票桥
-
-如果你有多台机器共用一个账号池，可以起一个出票服务统一分配设备。
-接口和实现见 [uskey-service.md](./uskey-service.md)，参考实现在
-`examples/uskey-service/`。
-
-```bash
-python3 examples/uskey-service/uskey_service.py     # 只听 127.0.0.1:4617
-```
-
-然后告诉 magpie 去哪儿要票：
-
-```bash
-systemctl edit magpie
-# [Service]
-# Environment=MARVIS_USKEY_URL=http://127.0.0.1:4617/uskey
-systemctl daemon-reload && systemctl restart magpie
-```
-
-**只有显式配置了这个变量插件才会问它**，没配就走内置实现。
+插件内置现签；3439 页面服务也提供兼容端点 `POST /uskey`、`GET /health`。
+只有显式配了 `MARVIS_USKEY_URL` 才会在「本地生成失败」时去问它。参考实现/协议见
+[uskey-service.md](./uskey-service.md)，`examples/uskey-service/` 只作对照。
 
 ---
 
-## 3. 设备指纹（自动派生）
+## 3. 设备指纹（qimei36）
 
-**不需要你准备。** 每个账号的设备标识由它的 `originOpenID` 确定性派生：
-同一账号永远同一台虚拟设备，重启、换机器、删缓存都不会变。
+**在面板的「Marvis」页面（侧栏）：**
 
-多个账号之间互相独立，不会因为共用设备被上游判定为批量操作。
+- **全局 QIMEI36** 输入框：填了 → 没有单独设置的账号每个请求都用这一枚（推荐官方客户端那枚；
+  取法：Windows 上用 `scripts\get-official-qimei.ps1`，见 README 的设备指纹一节）
+- 留空 → 每个请求申请一枚新 qimei36（默认；备用方案）
+- 账号卡片「设置 QIMEI36」→ 二级弹窗，给**该账号单独**一枚（优先于全局）
+- 「当前生效」逐账号列出各自用的 qimei（单独 / 跟随全局 / 每请求新申请）
+- 「从本机 Marvis 客户端读取」「从本机 Marvis 客户端导入登录态」仅 Windows（Linux/服务器上页面自动隐藏；登录用「粘贴回调地址」）
+- 插件选项「每请求新 QIMEI36（备用）」打开 → 强制每请求新申请（忽略所有固定值）
 
-### 可选：绑定真机指纹
-
-如果你有一份真实 Marvis 客户端的 `qimei36`（36 位十六进制），想让某个号用它：
-
-```bash
-# 写进出票桥的配置（只影响配了出票桥的部署）
-export MARVIS_QIMEI36=<36 位>
-```
-
-规则是**只绑一个号**（首个来请求的账号），其余账号仍走派生设备。
-删掉那个号后真机值闲置，该号加回来会自动恢复。
-
-> **红线**：同一台真机设备不要同时挂太多号 ——
-> 表现是「刚还能用，突然所有请求 403 4100404」。
-
----
+详细说明见 README「设备指纹（qimei36）怎么来」。
 
 ## 4. 登录
 
@@ -121,7 +88,7 @@ magpie plugin login marvis
 ```
 1. Marvis 账号（浏览器登录）      ← 本机有桌面，自动开浏览器
 2. Marvis 账号（粘贴回调地址）    ← 服务器 / 容器 / 无显示环境
-3. 从本机 Marvis 导入（需已安装）  ← 仅 Windows
+3. 从本机 Marvis 导入（需已安装）  ← 仅 Windows（客户端 1.60.38+ 需管理员权限运行）
 ```
 
 选 **2** 时它打印一条 `https://…/portal#/login?...`：
@@ -143,11 +110,30 @@ magpie accounts
 
 ---
 
+## 4.5 必做：单账号每分钟请求数 = 20（maxRPM）
+
+上游对同账号请求量突增有风控（约 **20 次/分钟** 就会 `403 4100404`，插件显示成 429）。
+**装完插件请马上设：**
+
+```
+magpie 面板 → 供应商 → marvis → 编辑 → 高级（Concurrency）→ Requests per minute → 20 → 保存
+```
+
+- 这是 magpie 的 `maxRPM`（每账号滚动 60 秒窗口）
+- 插件**没法自带默认值**（magpie 插件契约没有 `maxRPM` 字段，见 yetone/magpie#11105）
+- 也可以停 magpie 改 `~/.config/magpie/providers.json`：marvis 条目加 `"maxRPM": 20` 再起
+- 不要设太大（>30 基本没用），不要设太小（<10 会经常排队），20 左右
+
+`429` 的两种来源、本地冷却与手动换设备（面板「Marvis」页面换一枚；用量卡片按钮已撤）
+见 README「⚠ 一定要设：单账号每分钟请求数（maxRPM）」一节。
+
+---
+
 ## 5. 验证
 
 ```bash
 magpie quota                # 额度
-magpie plugin list          # 8 models + signed in
+magpie plugin list          # 17 models + signed in
 ```
 
 打一发（端口和 key 换成你自己的）：
@@ -160,14 +146,19 @@ curl -s http://127.0.0.1:3424/v1/chat/completions \
        "messages":[{"role":"user","content":"hi"}],"max_tokens":16}'
 ```
 
-**5 个对外模型**（0.2.70 起 Claude/GPT 槽位已在免费号上屏蔽）：
+**17 个可用模型槽位**（另 6 个 4130001 无权限槽位 0.4.0 起本地关闭；完整清单 / 显示名 / 实测返回见 README「模型命名」表；节选）：
 
 ```
-deepseek-v4.1-flash-1017                1M   主力
-deepseek-v4.1-flash-1017-antidowngrade  1M   防降级通道（账号被改路由时用它）
-deepseek-v4-flash-ga-260731             1M   旧快照
-hy4-flash                               1M   槽位内部名叫 hy3
-HY-Vision-2.0-instruct                  32K  唯一能识图
+DeepSeek-V4.1flash-1017           1M   主通道（槽位 deepseek-v4.1-flash-external）
+Deepseek-V4.1flash-261017         1M   防降级通道（槽位 deepseek-v4-pro-external）
+deepseek-v4.1-flash-official      1M   官方通道
+deepseek-v4flash-260731           1M   Hy3 preview
+Hy4 flash                         1M   槽位内部名叫 hy3-preview-agent-real
+hy4                               1M   独立模型 hy4（12-21 新增）
+HY-Vision-2.0-instruct            32K  视觉（12-21 起另有 hy4 也能识图）
+main / file / computer / browser / app-auto  入口路由
+marvis-image                      8K   文生图（A2A vedas.image，不走 /chat；选「图像生成」用）
+deepseek-v4-flash-volcengine      1M   纯文本（= hy3-preview-agent 同一模型，另一个入口）
 ```
 
 旧名 `deepseek-v4-1-flash-261017`（连字符）和 `hy3` 仍可写，插件会自动归一，
@@ -183,7 +174,7 @@ magpie web                     # 打开面板
 ```
 
 多账号：`magpie accounts add marvis` 再登一个。
-启用/禁用某个账号没有 CLI，改 `~/.config/magpie/logins.json` 里那条的 `"on"`，重启 magpie 生效。
+启用/停用某个账号：面板「Marvis」页面该账号卡片右上角的 **启用 / 停用** 按钮（需 magpie 启动时的 `MAGPIE_WEB_KEY`）。
 
 ---
 
@@ -191,7 +182,7 @@ magpie web                     # 打开面板
 
 | 事项 | 说明 |
 |---|---|
-| 令牌 30 天 | `refresh` 成对轮换，旧 token 立刻失效。**同一账号只能一处持有**，两处会互相顶掉 |
+| 令牌 | QQ 30 天；**微信只有 2 小时**（上游 expires_in=7200）——插件到期前 5 分钟自动续期（`refresh`，成对轮换）。**同一账号只能一处持有**，两处会互相顶掉 |
 | 额度 | 每号每天 1000 万**计费** token；缓存读取不计费，输入输出各五折 |
 | uskey | 一张票只能用两次，插件每次请求现签 |
 | 上游变更 | 协议一变就 403 4100404，提 issue |
@@ -202,8 +193,8 @@ magpie web                     # 打开面板
 
 | 现象 | 先查 |
 |---|---|
-| 一发对话 `4100404` | 出票通不通（`/qimei36` 有值吗）、`MARVIS_USKEY_URL` 设没设 |
-| 时好时坏 | 两台机器是不是用了同一个 qimei36 |
+| 一发对话 `4100404` | 面板「Marvis」页面看：该账号是否在冷却、今日风控次数；QIMEI36 留空时会每请求新申请，可到页面填官方那枚；再看 maxRPM |
+| 时好时坏 | 两台机器是不是填了同一个固定 QIMEI36（或都被风控） |
 | `invalid_api_key` | `plugin-auth.json` 里有同名的旧条目，删掉多余的再重启 |
 | 401 `登录态过期` | 别给 `/v1/chat/completions` 加 UAL 签名，那是 `/v3/*` 的事 |
 | `exports no OpenCode plugin function` | 用 `.tgz` 装了，换 zip 解开的目录 |

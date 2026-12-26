@@ -1,5 +1,741 @@
 # 更新记录
 
+## 0.5.6-alpha.1（= 0.5.6a，供 issue #34 测试）— 2026-12-26（**临时测试包，不是正式版**）
+
+### 针对 issue #34 复查的补充修复
+
+- **上游没回 `marvis-actual-model` 时，也写 `x-marvis-actual-model`（展示名）**
+  0.5.6 只在「上游给了这个头」时才改写；如果上游没给，宿主会拿线上槽位名当"实际"，
+  流式请求依旧被标 `swapped`（复查里 dsh 那 37 条就是这种）。
+- 新增诊断日志（每条成功请求一行）：
+  `[marvis] hdr {"wire":"…","upstream":"…","shown":"…","sameFamily":true,"streaming":true}`
+  —— 用来判断宿主看到的到底是哪个名字；若这行里 `shown` 已是展示名而面板仍标 swapped，
+  那问题在宿主侧（magpie 不看这个头），需要转上游仓库。
+- 同族改写改用「**家族反查出来的展示名**」：有些槽位的展示名本身就是线上名
+  （`deepseek-v4.1-flash-official`），照抄会让宿主以为换了模型
+  → `deepseek-v4.1-flash-official` / `-external` 都映射回 `DeepSeek-V4.1flash-1017`
+- 回归测试 +1（上游无头时头里仍是展示名）→ 212 pass
+
+## 0.5.6 — 2026-12-26
+
+### 修 issue #34：流式请求也会被标「实际 xxx」——响应头没跟着改写
+
+0.5.4 只改了**响应体**里的 model 回显；而 magpie 对流式响应不解析 SSE，直接读
+`x-marvis-actual-model` 跟请求的模型名比，名字不同就标 `swapped`。所以只要客户端带
+`stream: true`（Codex、DSH 都是），面板永远显示「实际 deepseek-v4.1-flash-external」。
+
+- `x-marvis-actual-model` 现在放**展示名**（同族时），宿主不会再标 swapped
+- 上游原名另放 `x-marvis-upstream-model`，排查时仍能看到真实落点
+- **真换了模型**（不属于同一家族，如 `hunyuan-2.0-instruct` → `hy4-flash`）仍然原样透传，信号不被掩盖
+
+### 修 `sameModelFamily()` 对展示名失效
+
+之前按「去尾缀后字符串相等」比较，展示名 `DeepSeek-V4.1flash-1017`（`V4.1flash` 没有连字符）
+去尾缀得 `deepseek-v4.1flash`，线上 `deepseek-v4.1-flash-external` 得 `deepseek-v4.1-flash`，
+两者不相等 → 同族判定失效，上游换个没见过的尾缀就会被误判成「换了模型」。
+
+- 比较前统一抹平 `-` `.` `_`：`deepseekv41flash` == `deepseekv41flash` ✅
+- `hy4` 与 `hy4-flash`、`hunyuan-2.0-instruct-*` 与 `hy4-flash` 仍判为**不同**（不同模型）
+- 新增回归测试：同族改写 + 真换模型不被掩盖
+
+## 0.5.5 — 2026-12-26
+
+### 「Marvis」页面版式重做（桌面两列 / 手机单列不横滚）
+
+- 桌面（≥1000px）两列错落排列，不再是一条长列表往下拉：
+  · 左：① 账号与余量 → ④ 怎么拿到这枚 QIMEI36 → ⑥ 说明
+  · 右：② 登录 / 添加账号 → ③ 全局 QIMEI36 → ⑤ 后端模型（实测）
+  · 两列各自独立流动，不会因为对不齐而留出大片空白
+- 手机（<1000px）仍是单列，顺序保持 ①→⑥；修掉页面可以左右滑动、左边文字被裁掉的问题
+  （`html/body` 限宽 + 网格列 `minmax(0,1fr)` + 长串 `overflow-wrap:anywhere`）
+
+### QIMEI36 卡片：明确提示「不推荐每请求新 QIMEI36」
+
+- 橙色警示框：说明留空 / 打开「每请求新 QIMEI36（备用）」时，每个请求都会申请新设备指纹；
+  这种做法**可能会**触发上游风控（4100404），反复触发有被判定为异常行为、进而账号被封禁的风险。
+  （未进行实测，请自行判断；自行选择的后果由使用者承担，与本插件作者无关）
+- 推荐做法写在旁边：用官方客户端那一枚，或用脚本从本机客户端读出，按账号保存
+- 插件选项「每请求新 QIMEI36（备用）」的显示名补上「不建议开启」，默认仍是关闭
+
+### 后端模型卡片
+
+- 卡片挪到「怎么拿到这枚 QIMEI36」之后（不再占靠前的位置）
+- 折叠：默认只列**探测到结果**的模型；探不到的（免费号无权限）收进「显示全部（含无权限）」
+- 标签口径：DeepSeek 家族 **节点1**（与槽位同名）/ **节点2**（同族、别的节点）；
+  其它模型 一致 / 不同模型
+- 后端名以 `-official` / `-external` / `-h20` / `-volcengine` 结尾时附中文备注
+  （官方通道 / 外部通道 / H20 机器 / 火山引擎节点）；`hy4-flash`、`HY-Vision-2.0-instruct`
+  这类名字本身就是模型名的，不加备注
+
+## 0.5.4 — 2026-12-26
+
+### 修 issue #33：同族模型不再被误判成「换成别的模型」
+
+上游对同一个模型会按后端节点返回不同尾缀（`-official` / `-external` / `-h20` / `-volcengine` …），
+它们是**同一份模型跑在不同集群**，不是换了模型：
+
+- `context.mjs` 新增 `modelFamily()` / `sameModelFamily()` / `KNOWN_MODEL_FAMILIES`；
+  未知新尾缀（如 `-h200`）只要去掉最后一段仍是已知家族，也算同族
+- loader 回显时把同族尾缀改写回请求的展示名 → 面板不再标 swapped（就是 issue #33 那条）
+- 「实际落点」日志区分「同族」与「真不同」
+
+### 新功能：「Marvis」页面显示后端实际模型名
+
+- 新卡片**后端模型（实测）**：显示名 → 上游实际返回的模型名
+  · DeepSeek 家族：**节点1**（同名）/ **节点2**（同族、别的节点）
+  · 其它模型：一致 / 不同模型（落到别的模型时标红，如 `hunyuan-2.0-instruct → hy4-flash`）
+  · 探不到的标「免费号无权限」，默认收起，勾「显示全部（含无权限）」才出现
+  · 后端名以 `-official` / `-external` / `-h20` / `-volcengine` 结尾时附中文备注
+    （官方通道 / 外部通道 / H20 机器 / 火山引擎节点），与「节点1 / 节点2」并存；
+    认不出的后缀只在「同族不同名」时标「可能是新节点」，`hy4-flash`、`HY-Vision-2.0-instruct`
+    这种名字本身就是模型名的不加备注
+- **探测由插件自带**：并进 3439 页面服务（`GET /api/served`，`?refresh=1` 立即探、`&all=1` 探全部槽位），
+  结果缓存 `marvis-served.json`，服务起来后**每 6 小时自动探一次**
+- 也就是说：查「后端实际模型」这件事现在插件自己就能做，**不需要外部定时任务去改源码或重启 magpie**
+
+### 提示：不推荐「每请求新 QIMEI36」
+
+- 「Marvis」页面 QIMEI36 卡片、README 都加了醒目警示：留空 / 打开「每请求新 QIMEI36（备用）」时，
+  每个请求都会申请新设备指纹，**更容易触发上游风控（4100404），反复触发有账号被封禁的风险**
+- 推荐用官方客户端那一枚（或用脚本从本机读出来），按账号保存
+- 明确写了免责：选择该模式产生的后果（含封号）由使用者自行承担，与本插件作者无关
+
+## 未发版 · 文档与工具（2026-12-25）
+
+### 恢复 README 的下载量折线图（不往 main 提交）
+
+- `tools/stats_snapshot.py` 新增 `--chart-out <png>`：用 matplotlib 画「每日累计下载」折线图
+- `stats.yml` 安装 matplotlib，把 `chart.png` 一起写进 **`stats` 分支**
+- README 用 `<img src="https://raw.githubusercontent.com/.../stats/stats/chart.png">` 直接引用 —— 图每天更新，主分支零提交
+- 徽章（总下载 / 安装包 / Star）保留
+
+## 0.5.3 — 2026-12-25
+
+### 修：插件升级后打开页面偶发「127.0.0.1 拒绝连接」
+
+- 原因：升级/宿主重启时插件进程会重启，本地页面服务（3439）有几秒空窗；带路页立刻整页跳转正好撞上，
+  浏览器错误页不会执行我们的脚本，只能手动刷新
+- `page/boot.js`：首跳延迟 1.2s，重试窗口从 20×1.5s 拉到 40×1.5s（60s），并在页面上提示"若停在这里，刷新页面即可"
+- 服务端端口占用重试保持 12×1.5s 不变
+
+## 0.5.2 — 2026-12-25
+
+### 修 issue #32：403「非法请求」的可定位性与重试语义
+
+- 403 content_filtered 的错误文案现在带 **上游原文**（body 前 200 字）和 **兜底状态**：`not_applicable` / `retried` / `retried_still_blocked`
+- 兜底改写覆盖 **`developer` 角色**（codex 等客户端用这个角色，之前静默 no-op）；`instructions` / Anthropic `system` 原有覆盖不变
+- **同签名 60 秒短路**：同一份请求体被判过 403 后，60 秒内再来直接本地回 403，不再打上游（治理"同一份内容重打 33 次"）
+- 新环境变量 `MARVIS_403_RETRYABLE=1`：把这类 403 当临时状态回 **429 + Retry-After: 60**，客户端会退避重试而不是把整轮对话判死（默认关，保持原行为）
+- 403 时向上游日志打一行 `[marvis] 403 非法请求 fallback=… body=…`（同签名 60 秒一次），方便对上游原文
+
+### 修 issue #31：下载量快照不再往 main 提交
+
+- `stats.yml` 改为 **只写 `stats` 分支**（`history.json` / `summary.json` / `README.md`），main 不再产生快照提交 → 不再触发插件更新提醒
+- README 的下载统计改成 **shields 动态徽章**（读 `stats` 分支的 `summary.json`）+ 指向 stats 分支明细，主文档不再需要每日更新
+
+## 0.5.1 — 2026-12-24
+
+### 修：账号顺序跟随 magpie 的「主要账号」
+
+- `accountsPayload()` 排序：在供应商页点「设为主要」的账号（`logins.json` 的 `first: true`）永远排第一个，
+  其余再按 `order`（0.5.0 只按 order 排，把主要账号设成别的号后页面不会把它挪到第一位）— issue #30 相关体验
+
+### 修：「账号 QIMEI36」二级弹窗的关闭歧义（issue #30）
+
+- 弹窗按钮「取消」改名「**关闭**」
+- 「保存」「清空（跟随全局）」成功后 0.5 秒自动关闭弹窗（之前设置完只能点「取消」才关，歧义）
+
+## 0.5.0 — 2026-12-24
+
+> **本次发布 = 自 v0.4.17 起的全部变更（0.4.18 → 0.4.26 一次发出）**。
+> 对应 issue：**#27**（按账号单独设 QIMEI36）、**#28**（微信令牌有效期提示）。
+
+### 新功能：「Marvis」页面支持 QIMEI36 按账号单独设置（issue #27）
+
+- 存储 `marvis-qimei36.json` 增 `byOpenid: { <openid>: <qimei> }`；旧文件照读
+- `fixedQimei36(openid)` 优先级：**账号单独 > 面板全局 > 空（每请求新申请）**；`pairOf()` 从 bus_info 的 `originOpenID` 取账号
+- `POST /api/qimei` 带 `openid` = 设该账号单独一枚（空串 = 清除跟随全局）；`GET /api/accounts` 每账号带 `openid` / `qimei36`（生效值）/ `qimei36Own`
+- 页面：顶部保留**全局 QIMEI36** 输入框（标注「全局默认」）；每个账号卡片加「QIMEI36：… [设置 QIMEI36]」→
+  **二级弹窗**填该账号自己的（含「从本机 Marvis 客户端读取」、清空跟随全局）；「当前生效」栏**逐账号列出**
+- 去掉 `MARVIS_QIMEI36` 环境变量（0.4.22）：全局 / 按账号 / 留空随机三选一就够了；`GET /api/qimei` 不再返回 `env`
+
+### 新功能：页面按平台显示（Linux 服务器 vs Windows）
+
+- `GET /api/qimei` 增 `platform`；非 Windows 隐藏「从本机 Marvis 客户端读取」「从本机 Marvis 客户端导入登录态」按钮，
+  提示改为「在自己的 Windows 电脑跑下方脚本取 QIMEI36」「登录用供应商页 QQ / 微信 登录（粘贴回调地址）」
+- Windows 保持原样；页面文案整体自检一轮（「总可用」口径与卡片一致 = total − 本地 tokens、上面/下面、说明措辞等）
+
+### 新功能：额度 / 请求次数本地实时统计
+
+- `stats.tokens` = 今日**未命中缓存**的计费量 **round((in + out) / 2)**（`cache_read` 命中不计，只计 2xx；实测与钱包 used 增量吻合）
+- `usage.jsonl` 改**增量读**（只读新追加字节），同时统计 calls / ok / risk / other
+- 钱包 `/v3/marvis_get_wallet` 改为 **60 秒** 打一次只做校正（`usage.at` 为校正时间）
+- 页面自动刷新 **1 秒**，且仅当页面在 magpie 里处于可见状态（`magpie.onVisibility` + `document.visibilityState`）才轮询，
+  切到其他页面/标签即停；去掉「刷新」按钮（不再闪）；「更新于」只精确到分钟
+
+### 新功能 / 改进：从本机官方 Marvis 客户端读取（Windows）
+
+- **路径自动发现**（0.4.18）：`%APPDATA%` / `%LOCALAPPDATA%\Tencent\Marvis` → 卸载注册表项 Marvis 安装目录 →
+  各盘常见目录 → `MARVIS_CLIENT_DIR`；扫描限定文件类型/跳过 `models` `sandbox` `win32-native` 等大目录
+- **内存扫描提速**（0.4.19）：C# 扫描改为 ASCII 字节预筛（命中才 UTF8 解码）→ 导入登录态从 ~60s 降到 ~8s，CPU 不再打满
+- 取 QIMEI36 脚本 `scripts/get-official-qimei.ps1`：
+  · 同样自动发现安装/数据目录；修复引号语法 bug
+  · **Release 单独附件**（`get-official-qimei.ps1`）+ zip 里也有 `scripts/`（0.4.20）
+  · 页面 / README 改成可直接复制的下载命令（raw.githubusercontent / jsdelivr），magpie 装在服务器上的人在自己 Windows 上跑
+- 页面「从本机读取」候选点击即填入并**保存**；账号弹窗也可用
+
+### 修复
+
+- 「Marvis」页面的**账号顺序跟随 magpie 供应商页**（按 `logins.json` 的 `order` 排序，在供应商页调顺序后页面同步；
+  原来固定按「启用优先」排）
+- 微信登录令牌 2 小时是**上游本身**（`expires_in=7200`，QQ 30 天），到期前 5 分钟自动续期；
+  页面不再黄色吓人提示「即将到期」，改为中性「微信令牌剩 X 小时 Y 分 · 到期前自动续期」，过期才标红（issue #28）
+- （0.4.24 前的口径错误一并修正到 `(in+out)/2`）
+
+### 文档
+
+- README：新增「面板里的『Marvis』页面」一节；设备指纹流程按 0.4.10→0.5.0 重写（固定/按账号/每请求新申请）；
+  快速开始版本号改 0.5.0
+- `docs/uskey-service.md` **重写**：出票已内置（纯 JS，无需部署桥）；3439 `/uskey` 兼容端点；`examples/uskey-service/` 仅参考
+- `docs/install.md` / `DEPLOY-WITH-AI.md`：版本 0.5.0；页面（启停/额度/按账号 QIMEI/导入登录态）说明；微信令牌说明；故障对照更新
+
+### 测试
+
+- 208 pass / 0 fail（新增 `tests/qimei-per-account.test.mjs`），`scripts/check.mjs` 42 通过
+
+## 0.4.25 — 2026-12-24
+
+### 页面按平台显示 + 文案自检修正
+
+- `GET /api/qimei` 增 `platform: process.platform`；页面据此处理 Windows-only 功能：
+  · 非 Windows（magpie 装在 Linux/服务器）：隐藏「从本机 Marvis 客户端读取」「从本机 Marvis 客户端导入登录态」按钮
+    （含账号 QIMEI 弹窗里的「从本机读取」）；提示改为「请在自己 Windows 电脑上用下方脚本取」「登录用供应商页的
+    QQ / 微信 登录（粘贴回调地址）」，登录步骤 2 的文案也随之切换
+  · Windows：保持原样
+- 文案自检修正：
+  · 「全局默认…」里「下面账号卡片」→「上面账号卡片」（账号卡片在 QIMEI 卡片上方）
+  · 汇总「总可用」改用与卡片一致的本地 tokens 口径（`total − stats.tokens`），不再用钱包 avail（两处数字会不一致）
+  · 说明 bullets 补：全局是默认值、单账号设置优先；「新申请的 qimei 复用 1~3 次」措辞改准；插件开关位置写全
+- README / docs/install.md 补「服务器用户」路径说明
+- 测试 208 pass / check 42
+
+## 0.4.24 — 2026-12-24
+
+### 额度 / 请求次数改本地实时统计（不再轮询钱包上游）
+
+- `stats` 增 `tokens`：今日未命中缓存的 token 计费量 = **round((in + out) / 2)**，`cache_read` 命中不计，只计 2xx
+  —— 实测钱包 used 增量：41+16 → 29；48+300 → 174，与公式一致（之前按 in+out 算会多一倍）
+  增量读 `usage.jsonl`，同时统计 calls/ok/risk/other
+- 钱包 `/v3/marvis_get_wallet` 改为 **60 秒** 打一次（之前 9 秒），只用来校正 total/可用
+- 页面：
+  · 进度条 /「已用 · 可用」用本地实时 tokens（`total` 来自钱包）；去掉「本地实时 / 钱包校正」小字行
+  · 去掉「刷新」按钮（自动刷新已覆盖，按钮每秒禁用/启用会闪）；更新于只精确到分钟（HH:MM）
+  · 自动刷新 **1 秒**，仅当页面在 magpie 里可见（`magpie.onVisibility` + `document.visibilityState`）才轮询；
+    切到别的页面/标签即停止
+- 测试 208 pass / check 42
+
+## 0.4.23 — 2026-12-24
+
+### 页面：全局 QIMEI 文案写清 + 自动刷新
+
+- 标题改「全局 QIMEI36（设备指纹）」；提示改为「**全局默认**：填了 → 没有单独设置的账号每个请求都用这一枚；留空 → 每请求新申请；
+  单账号单独一枚 → 点账号卡片里的『设置 QIMEI36』」；placeholder 也标「（全局默认）」
+- 自动刷新：页面可见时每 **10 秒**拉一次 `/api/accounts`（额度 / 今日成功·风控次数 / 冷却）；切回标签页也会立即刷；
+  标题旁显示「更新于 HH:MM:SS」
+- 服务端为轮询减负：钱包结果缓存 9 秒（`walletCache`）；`usage.jsonl` 今日统计改**增量读**（只读新追加字节）
+- 测试 208 pass / check 42
+
+## 0.4.22 — 2026-12-24
+
+### 去掉 `MARVIS_QIMEI36` 环境变量（用不到了：全局 / 按账号 / 随机三选一）
+
+- `fixedQimei36(openid)` 只认：账号单独设置（byOpenid）> 面板保存的全局 > 空（每请求新申请）
+- `GET /api/qimei` 返回只剩 `{ saved, effective }`（去掉 `env`）
+- 页面「说明」里的环境变量那条删掉；README / docs/install.md 同步（规则表改为：账号单独 / 全局 / 留空随机 / qimei_fresh 开关）
+- 测试：fixed-qimei 改用临时配置文件；per-account 测试去掉 env 用例（208 pass）
+
+## 0.4.21 — 2026-12-24
+
+### QIMEI36 支持按账号单独设置（issue #27）
+
+- 存储 `marvis-qimei36.json` 增 `byOpenid: { <openid>: <qimei> }`；旧文件（只有全局 qimei36）照读
+- `fixedQimei36(openid)` 顺序：**账号级** > 环境变量 `MARVIS_QIMEI36` > 全局默认 > 空（每请求新申请）；
+  `pairOf()` 从 bus_info 的 `originOpenID` 取 openid
+- 服务：`POST /api/qimei` 带 `openid` = 设该账号单独的 qimei（空串 = 清除、跟随全局）；
+  `GET /api/accounts` 每账号带 `openid`、`qimei36`（生效值）、`qimei36Own`（是否单独设置）
+- 页面：
+  · 顶部保留**全局 QIMEI36** 输入框（不变）
+  · 每个账号卡片加「QIMEI36：… [设置 QIMEI36]」——点开**二级弹窗**填该账号自己的（含「从本机 Marvis 客户端读取」、清空跟随全局）
+  · 「当前生效」栏改成**逐账号列出**：每行显示该账号用的 qimei（单独设置 / 跟随全局 / 每请求新申请）
+- 测试：新增 tests/qimei-per-account.test.mjs（4 条）；208 pass
+
+## 0.4.20 — 2026-12-24
+
+### 取 QIMEI36 的脚本：给「magpie 装在服务器上」的人也能拿到
+
+- Release 工作流把 `scripts/get-official-qimei.ps1` 作为**单独附件**上传（`get-official-qimei.ps1`），也在 Release 的 zip 里
+- 页面「怎么拿到这枚 QIMEI36？」与 README 改成可直接复制的下载+运行命令（raw.githubusercontent / jsdelivr 镜像），
+  并注明脚本不依赖 magpie —— magpie 在服务器上的人在自己的 Windows 电脑上跑就行
+- 脚本本身自动发现客户端位置（AppData / 注册表安装目录 / 各盘常见目录）
+
+## 0.4.19 — 2026-12-24
+
+### 导入登录态：内存扫描大幅提速（页面不再看起来卡死/圆圈不转）
+
+- 原 Scan() 对**每个可读内存区**都 `Encoding.UTF8.GetString` 整个区段再 IndexOf → 扫 6 个 Marvis 进程要 ~1 分钟、
+  单核机 CPU 打满（浏览器动画/圈圈都卡住）
+- 改为先在原始字节里找 ASCII needle（`accesstoken=` / `accessToken`），命中才解码 → 非命中区段零分配零解码，几个数量级提速
+
+## 0.4.18 — 2026-12-24
+
+### 本机读取：路径自动发现（不再写死 C 盘默认安装位置）
+
+- `qimei-service.scanOfficialQimei()` 扫描根目录改为自动发现：
+  `%APPDATA%\Tencent\Marvis` / `%LOCALAPPDATA%\Tencent\Marvis` → 卸载注册表项里的 Marvis 安装目录
+  （HKLM/HKCU Uninstall，取 InstallLocation/DisplayIcon/UninstallString 的 exe 上级目录，只保留路径含 Marvis 的）
+  → 各固定盘常见目录（`X:\Program Files\Tencent\Marvis`、`Program Files (x86)`、`X:\Tencent\Marvis` 等）
+  → `MARVIS_CLIENT_DIR`（手工指定）
+- `scripts/get-official-qimei.ps1` 同样自动发现；返回里 `roots` 会列出实际扫了哪些目录（排查用）
+- 从本机导入登录态（读进程内存）本来就是按**进程名**（tasklist）+ 注册表 svid，不看安装路径，装 D 盘也能用
+
+## 0.4.17 — 2026-12-24
+
+### 页面细节：导入状态自动收尾、候选 QIMEI 点击即保存、Windows-only 备注
+
+- 「从本机 Marvis 客户端读取」找到候选项后，**点一下就填入并保存**（以前只填入、还要再点保存）
+- QIMEI36 卡片加备注：该按钮**仅限 Windows**（本机需安装并登录过官方 Marvis 客户端）
+- 导入登录态：成功后「导入成功：<账号名>」会自动替换掉「正在读取…」（每 3 秒刷账号列表，发现新账号即停止）；
+  耗时提示改成「约 1 分钟（要扫本机 Marvis 进程内存；期间页面可继续用）」；超 2 分钟给提示
+
+## 0.4.16 — 2026-12-24
+
+### 修 Windows 上页面读不到 magpie 配置 + 导入后自动刷新
+
+- `fingerprint.configDir()`：`HOME` 不存在时用 `os.homedir()`（Windows 没有 HOME → 之前落到 `/root/.config/magpie`，
+  页面「账号与余量」空、保存的 QIMEI36 也写到错位置）
+- 页面上点「从本机 Marvis 客户端导入登录态」返回 waiting 后，每 3 秒自动刷新账号列表（最多 40 次 / 2 分钟）
+
+## 0.4.15 — 2026-12-24
+
+### 修：Windows「从本机 Marvis 客户端导入登录态」时插件服务(3439)失联
+
+- `desktop.mjs` 读进程内存的 PowerShell 由 `execFileSync`（同步）改为**异步 `execFile`**
+  —— 之前它会阻塞整个插件宿主（magpie-bun 同进程里挂着 3439 页面服务），扫描 7 个 Marvis 进程时
+  页面请求全部卡死 / `context canceled`；改异步后事件循环不被卡住，页面可继续用
+- `findPids()` / `desktopAvailable()` 同步改异步（`tasklist` 也用异步 execFile）
+
+## 0.4.14 — 2026-12-23
+
+> **本次发布 = 自 v0.3.22 起的全部变更（0.3.23 → 0.4.14 一次发出）**，并合并了社区 PR #22。逐版本明细见下方 0.3.23~0.4.13 各节。
+
+### 修复（社区 PR #22，@pawamamama）：「从本机 Marvis 导入」适配客户端 1.60.38
+
+- `findPids()`：`tasklist /FO CSV` 改为**逐行解析**（原全局正则会跨行把 `"Console","1"` 的会话号 1 当成 PID，多抓出 9 个假 PID）；
+  进程名表补 `MarvisHost.exe` / `sandbox_launcher.exe`
+- `parseLoginState()`：`openid=` / `accesstoken=` / `refreshtoken=` 之间**允许夹其它 cookie**（1.60.38 内存里夹着 nickname / head_img_url 等）；
+  无 `refreshtoken` 也认；`logintype` 单独匹配（缺省按 QQ）
+- `memGuid` 正则里的字面退格字符 `\x08` 改为单词边界 `\b`（原来永远匹配不到 guid）
+- 文档补：客户端 1.60.38 起由 LocalSystem 服务 `MarvisSvr` 拉起，需**管理员身份**运行 `magpie plugin login`
+- 新增 `tests/desktop-import.test.mjs`（9 条离线测试）
+
+### 风控 4100404：两个根因都修了（0.4.3 / 0.4.4）
+
+- **uskey 524（v2）被上游拒**（0.4.3）：实测「官方 524 票 + 官方设备 = 200；同设备换我们签的 524 票 = 4100404；换回 504 票 = 200」。
+  `mintUskey()` 默认改回 504（v1）；`bus_info` 空字段要省略；0.4.5 把 524 的 v2 代码整个删掉（不再保留实验版）
+- **qimei36 复用 1~2 次即被拦**（0.4.4）：上游新规「qimei 刚申请就要用上」→ 改为**每请求现申请一枚新 qimei36**
+  （随机 MAC → generateQimei → mintUskey），不再按账号缓存设备；实测连续 5 次全 200
+- 0.4.1 修：并发 4100404 时同一账号一秒内换多台设备的竞态（per-openid 单飞）
+- 0.4.2：**不再自动换设备**（只记本地冷却：10/20/40/80/120 分钟梯子，见 0.3.19/0.3.20/0.3.21/0.3.22 既有行为）
+- 0.3.23：兜底首行 `FALLBACK_FIRST_LINE` 改成官方客户端原文（`你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。…`），
+  对齐官方抓包的请求头/MarvisExt（0.3.20）、Accept-Encoding（0.3.21/0.3.22）
+
+### 设备指纹：可固定官方 QIMEI36，或每请求新申请（0.4.6 / 0.4.7 / 0.4.8）
+
+- 新环境变量 `MARVIS_QIMEI36=<36位hex>`：填了每个请求都用这枚（uskey 仍每请求现签）；不填照旧每请求新申请
+- 新插件选项 `qimei_fresh`（「每请求新 QIMEI36（备用）」，默认关）：开 = 强制每请求新申请（忽略固定值）
+- 新脚本 `scripts/get-official-qimei.ps1`：从官方客户端 `%APPDATA%\Tencent\Marvis\db\bc_0WIN06Y06DKV1IUQ_0e.db*` /
+  Cookies 读它用的 qimei36（FileShare.ReadWrite，客户端占用时也能读）
+
+### 新增页面「Marvis」（magpie.page，本地服务 127.0.0.1:3439）
+
+- **0.4.8** 页面上线（`page/` + `src/ui/qimei-service.mjs`）：大输入框填 QIMEI36 / 保存 / 清空 / 当前生效状态 + 完整说明；
+  同时**撤掉用量卡片上的「更换 QIMEI36」按钮**（`auth.action` 相关代码删掉）
+- **0.4.9** 页面改名「Marvis」；新增 **账号与余量**（读 `plugin-auth.json`/`logins.json` + 上游钱包 `/v3/marvis_get_wallet`）
+  与「登录 / 添加账号」指引
+- **0.4.10** UI 重做：白底渐变光晕 + 磨砂玻璃卡片 + 每账号一张独立卡片 + 标题下汇总（账号数/总额度/总可用）+ 不再显示 openid；
+  「打开供应商页」按钮因 magpie 桥只允许外链改为清晰步骤说明
+- **0.4.11** 一键从本机官方客户端读 QIMEI36：按钮「从本机 Marvis 客户端读取」→ `POST /api/qimei/from-official`
+  （扫描 `%APPDATA%\Tencent\Marvis` 的 beacon db / Cookies → 候选列表点选填入）
+- **0.4.12** 账号卡片：**启用/停用**按钮（经 magpie `POST /api/login/on|off`，需 `MAGPIE_WEB_KEY`）、
+  **令牌到期倒计时**（<3 天标黄、过期标红）、**今日请求统计**（calls/成功/风控/其它，读 `usage.jsonl`）、
+  **4100404 冷却剩余分钟**（读 `marvis-risk-cooldown.json`）
+- **0.4.13 / 0.4.14** 一键从本机 Marvis 客户端**导入登录态**（Windows）：`POST /api/import-desktop` →
+  magpie `POST /api/plugin-signin`（Method 2）并轮询 `GET api/signin/<id>` 直到 done/failed
+
+### 出票全部内置（0.4.10）
+
+- 插件走**本地 JS 现申请**（`freshDevicePair`：generateQimei + mintUskey），不再需要 4617 Python 出票桥
+- 3439 服务顺带提供兼容端点 `POST /uskey` + `GET /health`（形状同旧桥）
+- `pairOf()` 顺序：固定设备（面板 / 环境变量）→ 本地现申请 → 出票桥（仅显式设了 `MARVIS_USKEY_URL` 才兜底）
+
+### 模型目录（0.4.0，不兼容变更）
+
+- 关闭 6 个「免费号无权限」（上游 4130001）槽位：`claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` /
+  `gpt-5.4` / `glm-5v-turbo-thinking` / `memory-compress` → **对外 17 个模型**（原 23）；残留路由本地 404 不出网
+- 测试：204 pass / 0 fail；`scripts/check.mjs` 42 通过
+
+## 0.4.13 — 2026-12-23
+
+### 「Marvis」页面：一键从本机 Marvis 客户端导入登录态（Windows）
+
+- 新 `POST /api/import-desktop`：走 magpie 自己的 `/api/plugin-signin`（`{Provider:"marvis", Method:2}` = 「从本机 Marvis 导入」）
+- 登录 / 添加账号卡片加按钮「从本机 Marvis 客户端导入登录态」（仅 Windows；1.60.38+ 需管理员运行 magpie）
+
+## 0.4.12 — 2026-12-23
+
+### 「Marvis」页面：账号启用/停用 + 令牌到期倒计时 + 今日请求统计 + 风控冷却剩余
+
+- 服务 `GET /api/accounts` 增字段：`expiresInMs`、`stats`（今日 calls/ok/risk/other，读 `<config>/usage.jsonl`）、
+  `cooldown`（读 `marvis-risk-cooldown.json` 的 until → leftMs/step）；按「启用在前」排序
+- 新 `POST /api/account/toggle {user, on}`：经 magpie 面板 API `POST /api/login/on|off`（`MAGPIE_WEB_KEY` 换 cookie；
+  地址 `MARVIS_PANEL_URL` 默认 `http://127.0.0.1:3424`）
+- 页面：每张账号卡片加「启用 / 停用」小按钮；令牌到期显示「剩 N 天」（<3 天标黄「即将到期」，过期标红）；
+  今日请求统计一行；风控冷却显示红色标签「风控冷却 · 剩 N 分钟」
+
+## 0.4.11 — 2026-12-23
+
+### 「Marvis」页面：一键从本机官方客户端读取 QIMEI36
+
+- 3439 服务新 `POST /api/qimei/from-official`：扫描 `%APPDATA%\Tencent\Marvis`（以及 `MARVIS_CLIENT_DIR`）
+  —— beacon db（`bc_*.db*` 里的 `"q36"` / `"A153"`）和 Cookies（`qimei36=`）→ 返回候选 qimei36 列表 + 来源文件
+  （与 `scripts/get-official-qimei.ps1` 同一套办法；扫描在服务端 fs 直读，被客户端占用的文件 Node 也能共享读）
+- 页面 QIMEI36 卡片加按钮「从本机 Marvis 客户端读取」：点一下扫描，候选项列出来、点一枚即填入输入框，再点保存生效
+- 找不到时提示：先安装并登录过官方 Marvis 客户端（Windows），或到有客户端的机器上跑脚本
+
+## 0.4.10 — 2026-12-23
+
+### 出票并进 3439 服务 + 页面重做（白底磨砂玻璃 / 每账号卡片 / 汇总 / 去 openid / 修供应商按钮）
+
+- **出票桥并入**：插件 0.4.10 起走**本地 JS 现申请**（`freshDevicePair`: 随机 MAC → generateQimei → mintUskey）
+  不再依赖 4617 python 桥；3439 页面服务新增 `POST /uskey`（与旧桥同形状）+ `GET /health`
+  `pairOf()` 顺序：固定设备（面板/环境变量）→ 本地现申请 → 出票桥（仅当显式设了 MARVIS_USKEY_URL 才兜底）
+- 页面 UI 重做：白底 + 渐变光晕；卡片改磨砂玻璃（backdrop-filter）；去掉外层大卡片，每块独立；
+  **每个账号一张独立卡片**（名称 / 启用标签 / 登录类型 / 令牌到期 / 进度条 / 已用·可用·冻结）
+  标题栏下加**汇总**：账号数 · 总额度 · 总可用
+  不再显示 openid
+  「登录 / 添加账号」不再放按钮（magpie 的 `magpie.open()` 只允许**外链** http(s)，同源 `/?view=providers` 会被拒；
+  sandbox iframe 里 `window.open`/`location.href` 也跳不了）→ 改成清晰的步骤说明（点左侧「供应商」→ marvis → 账号 → 添加账号）
+  顺手修掉 sandbox 里 `location.origin === "null"` 导致链接拼坏的问题
+- 测试 195 pass / check 42
+
+## 0.4.9 — 2026-12-23
+
+### 页面改名「Marvis」；账号与余量搬到页面里（QIMEI36 输入仍在此页）
+
+- `magpie.page` 标题「Marvis QIMEI36」→「Marvis」（page/index.html、page/ui.html 标题同改）
+- 新 `GET /api/accounts`（qimei-service）：读 magpie `plugin-auth.json` / `logins.json` 的 marvis 账号 +
+  上游钱包 `/v3/marvis_get_wallet` → 昵称、启用状态、登录类型、令牌到期、已用/总量/可用/冻结
+- 页面新增「账号与余量」卡片（每账号一条：进度条 + 数字 + 刷新按钮）、「登录 / 添加账号」卡片
+  （说明 + 打开 magpie 供应商页的按钮 + `magpie plugin login marvis` 命令提示）
+- 账号登录仍在 magpie 供应商页进行；额度两边都显示（magpie 的用量卡片照旧）
+- 文档：README / docs/install.md 里的页面名字改「Marvis」并说明页内含账号与余量
+
+## 0.4.8 — 2026-12-23
+
+### 新增「Marvis QIMEI36」页面（输入框填固定 QIMEI36）+ 撤掉用量卡片按钮
+
+- 新 `magpie.page`（侧栏 **「Marvis QIMEI36」**，`page/index.html` 带路页 → `page/ui.html`）：
+  大输入框（占位提示写清楚）+ 保存/清空 + 当前生效状态 + 完整说明（怎么从官方客户端取）
+  · 本地服务 `src/ui/qimei-service.mjs`（127.0.0.1:3439，`GET/POST /api/qimei`），
+    存 `<magpie 配置目录>/marvis-qimei36.json`；测试环境（NODE_TEST_CONTEXT）不起监听、`server.unref()`
+- 生效规则：输入框填了 → 用这枚；留空 → 每请求申请一枚新 qimei36；
+  环境变量 `MARVIS_QIMEI36` 优先于输入框；插件选项「每请求新 QIMEI36（备用）」（`qimei_fresh`）
+  默认关，打开 = 强制每请求新申请（忽略固定值）
+- **撤掉用量卡片的「更换 QIMEI36」按钮**（`auth.action`）。删 `src/hooks/action.mjs` /
+  `usage()` 的 `actions` / `rotateQimeiNow` / `rotateInFlight` / `marvis-qimei-cache.json` 读写；
+  4100404 文案改为指向「Marvis QIMEI36」页面
+- 测试：删 action-hook / rotate-dedupe 测试；新增 fixed-qimei 文件/环境变量/fresh 用例（195 pass）
+- 文档：README「设备指纹（qimei36）」重写为「面板里填一枚，或留空每请求新申请」；docs/install.md 同步
+
+## 0.4.7 — 2026-12-23
+
+### 插件开关 + 取官方 qimei36 的脚本与文档
+
+- 新插件选项 `qimei_fresh`（中文 label「每请求新 QIMEI36（备用）」，默认关）：
+  开 = 忽略固定设备，每请求新申请 qimei36（0.4.4 的备用方案）；关 = 用 `MARVIS_QIMEI36`，没设自动回落到 fresh
+- `llmHeaders` → `pairOf(busInfo, guid, { fresh })` 透传开关
+- 新脚本 `scripts/get-official-qimei.ps1`（纯英文、FileShare.ReadWrite 读被占用的 beacon db）：
+  从官方客户端 `%APPDATA%\Tencent\Marvis\db\bc_0WIN06Y06DKV1IUQ_0e.db*` / Cookies 里取 qimei36
+- 文档：README 新增「设备指纹（qimei36）怎么来」——固定设备的获取步骤（脚本 / 手动 / 环境变量）、
+  两种模式说明、开关表；docs/install.md 同步；「更换 QIMEI36」按钮段改成「= 清本地冷却」
+
+## 0.4.6 — 2026-12-23
+
+### 支持固定设备：`MARVIS_QIMEI36`（官方客户端提取的 qimei 长期可信）
+
+- 新 `fixedQimei36()`：读环境变量 `MARVIS_QIMEI36`（36 位 hex）；设了 `pairOf()` 就直接用它，
+  uskey 仍按每次请求的 bus_info 现签（不发新的 qimei）
+- 未设 → 仍走 0.4.4 的「每请求 fresh 新 qimei」路径（保留），再兜底本地生成
+- 背景：实测官方 qimei（官方客户端签的）可长期多次复用（换账号/HK 出口 10+ 次全 200）；
+  我们新申请的 qimei 只能 1~3 次 → 想稳定就填官方那枚
+- 文档：README「uskey 的长度」段补 `MARVIS_QIMEI36` 说明
+- 测试：tests/fixed-qimei.test.mjs（固定设备优先 / uskey 每次不同 / 未设不返回固定）
+
+## 0.4.5 — 2026-12-23
+
+### 撤掉 524（v2）uskey 实验版 —— 只保留 504（v1）
+
+- 删 `src/marvis/local-uskey.mjs` 的 v2 全部代码（buildWeekJsonV2 / buildTlvV2 / buildStreamV2 / mintUskeyV2）；
+  `mintUskey()` 只剩 v1
+- 删 Python 侧 `mint_uskey_v2` / `build_tlv_v2` 等（examples/uskey-service/uskey_local.py）；
+  `uskey_service.py` 去掉 `MARVIS_USKEY_V1` 开关，固定 `mint_uskey(short=False)`
+- 测试：删 tests/uskey-v2.test.mjs，新增 tests/uskey-v1.test.mjs（504 / 无 mintUskeyV2 / selftest）
+- 文档：README、docs/uskey-service.md 去掉 v2/524 说法
+
+## 0.4.4 — 2026-12-23
+
+### 每个请求现申请一枚新 qimei36（不再按账号缓存设备）
+
+- 2026-12-23 上游新规：**qimei36「刚申请就要用上」** —— 同一枚 qimei 复用 1~2 次后回 4100404
+  （实测：每请求新 qimei 连打 5 次全 200；同一枚打第 2~3 次被拦；官方设备除外）
+- `fingerprint.pairOf()` 重写：每次请求 → 出票桥 `fresh:true` 现生成一台新设备（不落盘）
+  → 桥不可用时本地随机 MAC 现申请；不再读/写 `marvis-qimei-cache.json` 做请求设备
+- `uskey-service.fetchPair(..., {fresh:true})` 传 `fresh` 字段给桥；
+  `uskey-bridge.py` / `examples/uskey_service.py` 支持 `fresh`（随机 MAC → synth_qimei → 当次出票，不写 devices 表）
+- 出票桥仍默认 504（v1）uskey
+
+## 0.4.3 — 2026-12-23
+
+### 默认 uskey 切回 504（v1）—— 我们签的 524（v2）会被上游 4100404
+
+- 实测（官方抓包对照，2026-12-23 21:xx）：
+  · 官方 524 票 + 官方设备 → 200
+  · 同一台设备把 uskey 换成我们 mint 的 524 票 → 4100404（换回 504 票 → 200）
+  · 原因：v2 TLV 里 dev18 / head4 / tail8 不是随机字节，服务端校验（单独改任一个 → 4100404）；算法尚未还原
+- `mintUskey()` 默认回 `mintUskeyV1`（504）；`opts.v2 === true` 才走 `mintUskeyV2`
+- `examples/uskey-service/uskey_service.py`：`MARVIS_USKEY_V1` 默认开（`=0` 才切 524）
+- `bus_info` 规则修正：**空字段要省略**（官方 8 条 chat 样本里 conv/resp 都为空的那条，bus_info 没有 marvisConversationID/marvisResponseID 两段）—— 文档/注释已写
+- 测试：uskey-v2 断言改（默认 504 / opts.v2 出 524）
+
+## 0.4.2 — 2026-12-23
+
+### 不再自动换设备；改成账号卡片上的「更换 QIMEI36」按钮
+
+- `loader`：4100404 只记本地冷却（10/20/40/80/120 梯子不变），**不再调用自动换设备**；成功应答只清冷却
+- 删除 `noteRiskBlocked` / `rotationDue` / `clearRiskBlocked` 与 `marvis-risk-rotate.json` 状态读写
+  （2026-12-23 19:41 实测：三账号冷却中被并发打时自动换设备，同一秒换 4 台还是被拦 → 该由人决定）
+- 新 `rotateQimeiNow(openid)`：随机 MAC → `generateQimei` → 写 `marvis-qimei-cache.json` → 清该账号本地冷却；
+  per-openid 单飞（连点/并发只换 1 台）；失败返回 `{rotated:false, error}`
+- 新 `auth.action`（`src/hooks/action.mjs`）+ `usage()` 的 `actions`（仅 `ctx.magpie.cardActions === true` 时带）：
+  账号卡片上 1 个按钮「更换 QIMEI36」，带二次确认
+- 测试：新增 `tests/action-hook.test.mjs`（5 条）；`tests/rotate-dedupe.test.mjs` 重写为 `rotateQimeiNow`
+  （6 条：单飞 / 写缓存 / 清冷却 / 失败 / 多账号）；删除 `tests/fingerprint-rotate.test.mjs`
+
+## 0.4.1 — 2026-12-23
+
+### 修：并发 4100404 同一账号一秒内换多台设备
+
+- `noteRiskBlocked` 加 per-openid 单飞（in-flight Map）：并发的多个 4100404 共用同一次换设备，不再各自 `generateQimei`
+  （0.4.0 现场：19:41:12 同一秒每个账号打出 4 行「换了一台虚拟设备」，后写覆盖前写，只剩最后 1 台）
+- 测试：新增 `tests/rotate-dedupe.test.mjs`（并发 4 次只发起 1 次 generateQimei；串行可再进；不同 openid 互不阻塞）
+
+## 0.4.0 — 2026-12-23
+
+### 关闭 6 个「免费号无权限」槽位（上游 4130001）
+
+- `UNAVAILABLE_MODEL_IDS` 加入 `claude-sonnet-4-6` / `claude-opus-4-6` / `claude-opus-4-6-thinking` / `gpt-5.4` / `glm-5v-turbo-thinking` / `memory-compress`
+- `staticModels()` / `providerModels()` 不再声明这 6 个（对外 17 个模型）；残留路由请求它们时本地 404 `model_unavailable`，不出网
+- 想重新放出：从 `src/context.mjs` 的 `UNAVAILABLE_MODEL_IDS` 删掉对应 id
+- 测试：模型数断言 23→17，新增 6 槽位本地 404 用例
+- 版本号 0.3.24 → **0.4.0**：对外模型目录 23 → 17 属不兼容变化（之前按 23 个配置的路由组需重新挑选）
+
+## 0.3.23 — 2026-12-23
+
+### 对齐官方客户端：uskey 改出 524 字符 + 兜底首行改官方
+
+- `local-uskey.mjs` 新增 v2（官方 524 字符）：head4(3 随机 + 0x01) + `0x5c` + TLV 363（不带总长字段；JSON 137 字节含 `14` 代理 / `15`；设备名 15 字节；尾部 15 字节）；AES-128-CBC 关闭 autoPadding（stream 368 是 16 的整数倍）
+- `mintUskey()` 默认出 v2（524）；老的 504 保留为 `mintUskeyV1`（selftest 仍用它）
+- 兜底首行 `FALLBACK_FIRST_LINE` 改为官方客户端 system 首段原话（`你是功能强大的 AI 助手，名字叫 Marvis（马维斯）。…`）；README 示例同步
+- 测试：新增 `tests/uskey-v2.test.mjs`（3 条）；依赖兜底句的断言改成新文本
+
+## 0.3.22 — 2026-12-23
+
+**改（Accept-Encoding 按运行时可解能力发 zstd）**
+
+- Node ≥22.15（`zlib.zstdDecompressSync` 存在）→ `Accept-Encoding: gzip, deflate, br, zstd`（和官方一字不差）
+- Node 18 等不支持 zstd 的运行时 → `gzip, deflate, br`（实测 Node 18 fetch 收到 zstd 响应不报错但**不解压**，body 是乱码）
+- 导出 `ACCEPT_ENCODING` 常量；测试放宽为「至少以 gzip, deflate, br 开头」
+
+## 0.3.21 — 2026-12-23
+
+**改（Accept-Encoding 对齐）**
+
+- `llmHeaders` 显式带 `Accept-Encoding: gzip, deflate, br`（官方是 `gzip, deflate, br, zstd`；Node 18 的 fetch 解不了 zstd，所以没写到 zstd）
+- `Connection: keep-alive` 本来就是 fetch 自带（实测一致），没动
+- tests/header-align 加一条断言
+
+## 0.3.20 — 2026-12-23
+
+**改（请求头 / MarvisExt 对齐官方 agent_chat 抓包）**
+
+- `Ual-Access-Login-Type` 聊天请求恒为 `6`（之前发账号的 QC/1）—— 图像请求同步
+- `Ual-Access-MarvisExt`：`reqScene` 在 agent_chat 场景为 `0`（其它场景 1）；`clientVersion` 默认 `1.60.3800.870`；`osVersion` `Windows-10-10.0.20348`；补 `clientPlatform`、`clientPlatformVersion`
+- 头：补 `Ual-Access-Requestid`（= responseId）、`X-Stainless-Read-Timeout: 600.0`、`X-Stainless-Retry-Count: 0`
+- 会话 id：`conv_<32hex>` / `resp_<32hex>`（之前是裸 uuid）
+- 新增 tests/header-align.test.mjs 锁住以上取值
+
+## 0.3.19 — 2026-12-22
+
+### 4100404 本地冷却（设备级 fail-fast）
+
+- 收到 4100404 后，插件在本地挡一段时间，**冷却期内不再向 Marvis 上游发请求**（直接 429 + `Retry-After`）
+- 梯子：第一次 10 分钟 → 20 → 40 → 80 → 封顶 120 分钟；一轮内重复不升级；一次成功应答清零
+- 换设备成功时也清零（新设备从第一档重新算）；状态文件 `marvis-risk-cooldown.json`
+- 可调：`MARVIS_COOLDOWN_FIRST_MIN` / `MARVIS_COOLDOWN_MAX_MIN` / `MARVIS_COOLDOWN_DISABLE=1`
+- 测试 186 → 192（新增 tests/cooldown.test.mjs 6 条）
+
+## 0.3.18 — 2026-12-22
+
+### 新增槽位 `deepseek-v4-flash-volcengine`
+
+- 与 `hy3-preview-agent`（显示名 `deepseek-v4flash-260731`）同一个真实模型，另一个入口
+- 实测 200、响应 model 同名；纯文本（给图片会瞎猜颜色 / 挂住），不含 vision 声明
+- 模型表 22 → 23 条（尾部追加）
+
+## 0.3.17 — 2026-12-22
+
+### 裸 code 粘贴登录兜底 + 读上游 marvis-actual-model 头
+
+- `src/hooks/methods.mjs`：手动粘贴登录 `authorize()` 时记下最近一次的 state/guid（30 分钟），
+  宿主只传裸 `code`（把 state 剥掉，如 agent2api 3.7.4）时用它兜底完成换票
+  （参考 gelang520/magpie-marvis-plus 0.3.3 的同类修复）
+- `src/hooks/loader.mjs`：成功响应读上游 `marvis-actual-model` 头 —— 透出为响应头
+  `x-marvis-actual-model`，落点与请求槽位不一致时日志打 `[marvis] 实际落点：… → …`
+- 测试：裸 code 登录（含只能换一次）+ x-marvis-actual-model 透出两例
+
+## 0.3.16 — 2026-12-22
+
+### 文档：429 风控与单账号每分钟请求数（maxRPM）注意事项
+
+- README 新增「⚠ 一定要设：单账号每分钟请求数（maxRPM）」一节（快速开始里也加了第 ⑤ 步）
+  - 说明 429 的两种来源（`risk_blocked` 4100404 / `quota_exhausted` 402）
+  - 说明 maxRPM 要手动设 20：插件契约没有 maxRPM 字段（yetone/magpie#11105），不能靠插件预设
+  - 说明 0.3.13+ 连续 120 分钟 4100404 会自动换设备
+- docs/install.md：新增「4.5 必做：单账号每分钟请求数 = 20」；删掉过时的「可选：绑定真机指纹」一节
+- DEPLOY-WITH-AI.md：新增「第四步半（必做）」设 maxRPM；示例版本号更新到 0.3.16
+- README/docs 里的 zip 文件名示例更新到 0.3.16
+
+## 0.3.15 — 2026-12-22
+
+### 风控自动换设备：阈值再放宽到 120 分钟
+
+- `MARVIS_ROTATE_AFTER_MIN` 默认 60 → **120** 分钟
+- README 与单测同步
+
+## 0.3.14 — 2026-12-22
+
+### 风控自动换设备：默认阈值放宽
+
+- `MARVIS_ROTATE_AFTER_MIN` 默认 15 → **60** 分钟（防止短时抖动就换设备）
+- `MARVIS_ROTATE_COOLDOWN_MIN` 默认 30 → **60** 分钟
+- README 同步；单测按新阈值调整
+
+## 0.3.13 — 2026-12-22
+
+### 风控持续未解封 → 自动换设备
+
+- `src/marvis/fingerprint.mjs`：新增 `noteRiskBlocked()` / `clearRiskBlocked()` / `rotationDue()`
+  - 上游 4100404（`risk_blocked`）时记下该账号首次被风控时间；持续 ≥ 15 分钟未解封 → 用新随机 MAC 生成新 qimei36，写回 qimei 缓存，下次请求走新设备
+  - 成功应答后清零计时；两次轮换至少隔 30 分钟，每账号 24h 最多 4 次（`MARVIS_ROTATE_AFTER_MIN` / `MARVIS_ROTATE_COOLDOWN_MIN` / `MARVIS_ROTATE_MAX_DAY`）
+  - 状态文件 `marvis-risk-rotate.json`（magpie 配置目录）
+- `src/hooks/loader.mjs`：风控 429 分支调用 `noteRiskBlocked(creds.openid)`（换成功时在报错文案里提示）；成功响应调用 `clearRiskBlocked(creds.openid)`
+- `tests/fingerprint-rotate.test.mjs`：rotationDue 的阈值/冷却/每日上限用例（7 条）
+- README：设备指纹一节补充自动换设备说明
+
+## 0.3.12 — 2026-12-22
+
+### 去掉真机设备指纹：设备一律算法生成
+
+- `src/marvis/fingerprint.mjs`：删除 `native/` Beacon SDK 分支（`beacon_napi.node` / `qimei.dll` / `beacon_sdk.dll` / `beacon_wrapper.dll`）、`tryBeacon()`、`usingNativeFingerprint()`、`fingerprintHint()`
+- `uskeyOf()` 只返回本地随机兜底；`qimei36()` 只在 pairOf 拿不到票时返回空串
+- `src/marvis/protocol.mjs`：`marvisExt` 不再回退到 SDK 的 qimei（只取 `pairOf` 的结果）
+- 设备 = 按 openid 派生的虚拟设备（`macForOpenid` → `generateQimei` → `mintUskey`）；不再使用真机 qimei
+- 文档：README、docs/install.md 去掉「拷 `native/` 用客户端出票」的说明
+- 测试：原 native 目录测试改为断言指纹模块不含 native/beacon 引用
+
+## 0.3.11 — 2026-12-22
+
+### 修正文档与错误提示
+
+- `docs/install.md`：模型数量与清单更新（8 → 22；节选补上 `marvis-image`）
+- `README.md`：模型命名表的日期更新；示例命令里的部署路径改成 `<插件目录>` 占位
+- `src/hooks/loader.mjs`：内容过滤 403 的报错提示，反馈入口改指向本仓库的 issues 页面
+- `tests/loader-model-support.test.mjs`：对应断言同步
+
+## 0.3.10 — 2026-12-21
+
+### 文生图超时 / 尺寸说明修正
+
+- `POLL_DEADLINE_MS` 300s → 900s：magpie 的 `imageTimeout` 默认 5 分钟（可设 1~60 分钟），到点它会 abort（`init.signal`）；
+  插件上限比它长，用户把 magpie 超时调大时不会被插件的 300s 先截断
+- README「边界」：列出实测耗时（512² 57s / 1024² 57~78s / 1280×720 66s / 1024×1536 94s / 2048² 91s）；
+  尺寸说明改正 —— 任意 `宽x高` 都按请求出图（实测 1280×720、1024×1536、2048×2048），`auto` 则由上游定（见过 1536×1024 / 1024×1536）
+
+## 0.3.9 — 2026-12-21
+
+### 文生图模型改回 `marvis-image`（不必靠名字过 ImagesAPI）
+
+- 依据 magpie `draw.go` 的 `DrawersOf` 插件分支：`DrawsID(m.ID) && ImagesAPI(m.ID) || imagesOnly(m.OutputModalities)`
+  —— 只要 `capabilities.output` 写明 **只有 image**（`{ text: false, image: true }`），就不需要名字里带 `imagine` 等关键词
+- `providerModels()` 对 `imageOutput` 模型输出 `output: { text: false, image: true }`；`staticModels()` 的 `modalities.output` 为 `["image"]`
+- 模型改名回 `marvis-image`；`marvis-imagine` 留在 LEGACY_DISPLAY_ALIASES 继续归一（0.3.7/0.3.8 已写好的配置不 400）
+- 验证：/api/settings 的 imageGenModels 出现 `marvis/marvis-image`；`/v1/images/generations` 200
+
+## 0.3.8 — 2026-12-21
+
+### 文生图的错误分流对齐宿主换账号口径
+
+- `classifyImageFailure()`（`src/marvis/image.mjs`）：
+  - 402 / 3000001「token 不足」→ **429 quota_exhausted**（之前是 502：宿主不会换账号）
+  - 401 / 4100403 → **401 sign_in_expired** + `X-Magpie-Sign-In: expired`（之前是 503：宿主会把整个 provider 当成挂了、连坐其它账号）
+  - 403 + 4100404 风控 → 429（原有）；403 + 4100406 非法请求 → 403 content_filtered 透传
+  - 其它 4xx 原样透传；5xx → 502
+- `handleImageRequest` 把 `signIn` 写成 `X-Magpie-Sign-In` 头
+- 轮询阶段遇到 401/402/403/429 也会立刻按上面分流（之前会一直等到 300 秒超时）；任务 FAILED 的说明里带额度/风控字样同样归到 429
+- `tests/image.test.mjs` 增补 classifyImageFailure 用例
+
+## 0.3.7 — 2026-12-21
+
+### 文生图模型改名 `marvis-imagine`（magpie 的 ImagesAPI 判据不认 `image` 结尾）
+
+- magpie 的「图像生成」目录要同时过 `DrawsID` 与 `ImagesAPI`（`internal/catalog/catalog.go`）：
+  `ImagesAPI` 关键词表里有 `imagine` 而没有单独 `image` → `marvis-image` 进不了选择器
+- TABLE / IMAGE_SLOT 改为 `marvis-imagine`；`marvis-image` 留在 LEGACY_DISPLAY_ALIASES 继续归一
+- 验证：restart 后 `/api/settings` 的 `imageGenModels` 出现 `marvis/marvis-imagine`
+
+## 0.3.6 — 2026-12-21
+
+### 新增文生图模型 `marvis-imagine`（A2A vedas.image，插件供图）
+
+- 新模块 `src/marvis/image.mjs`：`SendStreamingMessage` 提交 → SSE 取 `task.id` → `GetTask` 轮询（2s 后每 4s，上限 300s）
+  → 带 Ual 头下载产物 → base64
+- loader 拦截 `/v1/images/generations`，回 OpenAI images 形状 `{created, data:[{b64_json}]}`；`images/edits` 返回 400
+- 对话请求里选 `marvis-imagine` → 本地 404（提示去「图像生成」里选）
+- `TABLE` 加 `marvis-imagine`（id 含 `image`，满足 magpie 的 `DrawsID` / `ImagesAPI` 判据）；
+  `capabilities.output.image = true`
+- 实测：HK 真实账号 1024×1024 约 67 秒出图（提交→轮询→产物可用）
+- README 增「文生图」一节；NOTICE.md 记录思路来源（yy158358/Marvis-proxy-public，MIT）
+- 测试：`tests/image.test.mjs`（尺寸解析 / 提示词拼法 / ImageError）
+
+## 0.3.5 — 2026-12-21
+
+### 新增 `hy4` 槽位（独立模型，不是 `hy4-flash`）
+
+- `hy4` 槽位实测上游 200，响应体 `model: "hy4"`；与 `hy3-preview-agent-real`（返回 `hy4-flash`）是两个模型
+- `TABLE` 尾部追加（前 20 条位置不动，数字下标别名不错位）；`SERVED_BY_SLOT` 登记
+- 能力：识图 / 工具 / reasoning（按社区 Marvis-proxy 的实测）；上下文 1M 取自腾讯云 TokenHub Hy4 说明
+- README「模型命名」表补一行；`docs/install.md` 模型节选更新为当前 21 个槽位
+
 ## 0.3.4 — 2026-12-18
 
 ### Linux / Windows 定时同步说明补全 + 配置目录自动找

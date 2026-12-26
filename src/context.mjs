@@ -127,7 +127,27 @@ const TABLE = [
   //    实测上游 200，返回体 model 字段是 "deepseek-v4.1-flash-official"（不带日期，
   //    所以无法从响应判断是 1017 还是 1214；官方通道名就是这个）。
   ["deepseek-v4.1-flash-official", "deepseek-v4.1-flash-official", 1_000_000, { reasoning: true, tools: true, vision: true }],
+
+  // ── 2026-12-21 新槽位：hy4（上游独立模型，与 hy3-preview-agent-real 的 hy4-flash 不是同一个）
+  //    实测（HK，2026-12-21 05:2x）：槽位 hy4 → 200，响应体 model = "hy4"
+  //    能力（社区 Marvis-proxy 实测）：识图 / 工具 / reasoning；上下文 1M 来自腾讯云 TokenHub 的 Hy4 说明
+  ["hy4", "hy4", 1_000_000, { reasoning: true, tools: true, vision: true }],
+
+  // ── 2026-12-21 文生图模型（走 A2A vedas.image，不是 chat 模型）
+  //    ⚠ 名字里必须带 "image"：magpie 的 DrawsID / ImagesAPI 靠关键词把插件模型识别成「图像生成」
+  //    （HOOKS 十一之三「插件供图」）。slot 只是占位，上游文生图接口不认模型名。
+  //    在对话里选它会得到本地 404（loader 拦截，见 src/hooks/loader.mjs）。
+  ["marvis-image", "marvis-image", 8192, { imageOutput: true }],
+
+  // ── 2026-12-22 新槽位：deepseek-v4-flash-volcengine
+  //    与 hy3-preview-agent（显示名 deepseek-v4flash-260731）是同一个真实模型，只是另一个入口。
+  //    实测（HK，2026-12-22 19:4x）：槽位 → 200，响应 model = deepseek-v4-flash-volcengine。
+  //    ⚠ 纯文本：给图片会瞎猜颜色或干脆挂住（2x2 蓝图 40s 超时），不要当视觉模型用。
+  ["deepseek-v4-flash-volcengine", "deepseek-v4-flash-volcengine", 1_000_000, { reasoning: true, tools: true, efforts: ["low", "high", "max"] }],
 ]
+
+/** 图像生成模型的槽位/显示名（同一字符串）：magpie 按 id 里的 "image" 识别插件供图 */
+export const IMAGE_SLOT = "marvis-image"
 
 /**
  * 旧版存量的模型 ID 别名。
@@ -185,6 +205,16 @@ export const PLUGIN_OPTIONS = Object.freeze([
     placement: "top",
   }),
   Object.freeze({
+    key: "qimei_fresh",
+    label: "New QIMEI36 per request (fallback · not advised)",
+    labels: {
+      zh: "每请求新 QIMEI36（备用·不建议开启）",
+      "zh-TW": "每請求新 QIMEI36（備用·不建議開啟）",
+    },
+    default: false,
+    placement: "top",
+  }),
+  Object.freeze({
     key: "first_line_always",
     label: "Rewrite the first line of every request",
     labels: { zh: "每个请求都改写首行（文本在「选项」里）" },
@@ -213,21 +243,21 @@ export const PLUGIN_OPTIONS = Object.freeze([
  * 没列出的槽位：上游回什么就用什么（探针原样比较）。
  */
 export const SERVED_BY_SLOT = Object.freeze({
-  // 2026-12-18 22:2x 直连上游实测（上游会改返回的 model 名；改了就跑 scripts/sync-served.mjs）
+  // 2026-12-22 由 scripts/sync-served.mjs 自动同步（上游改返回的 model 名时重跑）
   "deepseek-v4.1-flash-external": "deepseek-v4.1-flash-external",
   "deepseek-v4-pro-external": "deepseek-v4.1-flash-external",
   "hy3-preview-agent": "deepseek-v4-flash-volcengine",
   "hy3-preview-agent-real": "hy4-flash",
   "hunyuan-turbos-vision": "HY-Vision-2.0-instruct",
-  // 入口路由：服务端按任务难度挑模型，响应体只回 "default"
   "main-auto": "default",
   "venus-vision-llm": "server:279790",
-  // auto 家族（2026-12-18 实测）
   "file-auto": "deepseek-v4.1-flash-external",
   "computer-auto": "deepseek-v4.1-flash-external",
   "browser-auto": "deepseek-v4.1-flash-external",
   "app-auto": "deepseek-v4.1-flash-official",
   "deepseek-v4.1-flash-official": "deepseek-v4.1-flash-official",
+  "hy4": "hy4",
+  "deepseek-v4-flash-volcengine": "deepseek-v4-flash-volcengine",
 })
 
 /**
@@ -240,6 +270,65 @@ export const SERVED_BY_SLOT = Object.freeze({
 export const KNOWN_WIRE_MODELS = Object.freeze(
   Array.from(new Set(["default", "hy3", ...Object.values(SERVED_BY_SLOT)].filter(Boolean))),
 )
+
+/**
+ * 上游对同一模型会按后端节点返回不同尾缀（official / external / h20 / volcengine …）。
+ * 同一个「家族」内的名字是同一个模型跑在不同集群上，不能当成"换了模型"。
+ *
+ * 例：`deepseek-v4.1-flash-official` / `deepseek-v4.1-flash-external` / `deepseek-v4.1-flash-h20`
+ *     → 家族名都是 `deepseek-v4.1-flash`。
+ *
+ * @param {string} name
+ * @returns {string}
+ */
+export const MODEL_FAMILY_SUFFIX =
+  /-(official|external|h20|volcengine|internal|preview|1017|261017|20251017)$/i
+
+/** 去掉节点尾缀后，再抹平 `-` `.` `_` 之类差异（`V4.1flash` 与 `v4.1-flash` 要能对上） */
+function squash(name) {
+  return String(name ?? "").toLowerCase().replace(MODEL_FAMILY_SUFFIX, "").replace(/[^a-z0-9]+/g, "")
+}
+
+export function modelFamily(name) {
+  const raw = String(name ?? "").toLowerCase()
+  const strict = raw.replace(MODEL_FAMILY_SUFFIX, "")
+  if (KNOWN_MODEL_FAMILIES.has(strict)) return strict
+  const squashed = squash(raw)
+  if (KNOWN_MODEL_FAMILIES_SQUASHED.has(squashed)) return squashed
+  // 上游新增了没见过的节点尾缀（如 -h200）：只要去掉最后一段后是已知家族，也算同族，
+  // 这样新节点不会被误判成「换了模型」。
+  const loose = strict.replace(/-[a-z0-9]+$/i, "")
+  if (loose !== strict && KNOWN_MODEL_FAMILIES.has(loose)) return loose
+  const looseSq = squash(loose)
+  if (loose !== strict && KNOWN_MODEL_FAMILIES_SQUASHED.has(looseSq)) return looseSq
+  return squashed
+}
+
+/** 两个名字是不是同一家族的同一个模型（允许 official/external/h20 之类尾缀差异） */
+/**
+ * 按「家族」找出客户端看到的展示名。
+ *
+ * 有些槽位的展示名本身就是线上名（`deepseek-v4.1-flash-official`），直接拿它当 `shown`
+ * 会让宿主以为「换了模型」（issue #34）。这里按家族反查 TABLE 里真正的展示名
+ * （`deepseek-v4.1-flash-external` → `DeepSeek-V4.1flash-1017`）。
+ */
+export function displayForFamily(name) {
+  const target = squash(name)
+  if (!target) return null
+  for (const [slot, display] of TABLE) {
+    if (squash(display) === target) return display
+    if (squash(slot) === target) return display
+  }
+  return null
+}
+
+export function sameModelFamily(a, b) {
+  // 直接比「抹平后」的形态：展示名 `DeepSeek-V4.1flash-1017` 与线上 `deepseek-v4.1-flash-external`
+  // 去尾缀后仍差一个连字符，必须 squashed 之后才能对齐。
+  const fa = squash(a)
+  const fb = squash(b)
+  return !!fa && !!fb && fa === fb
+}
 
 export function expectedServedModel(slot) {
   return SERVED_BY_SLOT[slot] ?? slot
@@ -283,6 +372,7 @@ const LEGACY_DISPLAY_ALIASES = Object.freeze({
   "hunyuan-2.0-instruct-20251111": "hunyuan-2.0-instruct-20251111",
   "deepseek-v4-1-flash-261017-antidowngrade": "deepseek-v4-pro-external",
   "hy3": "hy3-preview-agent-real",
+  "marvis-imagine": "marvis-image",
   // ⚠ 2026-12-17：main-auto 已作为独立槽位放出（TABLE 第 9 条），
   //   不再归一到主通道 —— 用户要能分别选入口路由和固定实例。
   "deepseek-v4-pro-202606": "deepseek-v4-pro-external",
@@ -302,17 +392,48 @@ export const SLOT_BY_DISPLAY = Object.freeze(
  * @param {unknown} model
  * @returns {string}
  */
+/** 已知的“模型家族名”集合（由槽位/展示名去掉已知节点尾缀得到） */
+export const KNOWN_MODEL_FAMILIES = new Set(
+  [
+    ...Object.keys(DISPLAY_BY_SLOT),
+    ...Object.values(DISPLAY_BY_SLOT),
+    ...Object.values(SERVED_BY_SLOT),
+  ]
+    .filter(Boolean)
+    .map((n) => String(n).replace(MODEL_FAMILY_SUFFIX, "").toLowerCase())
+    .filter(Boolean),
+)
+
+/** 同上，但抹平 `-`/`.`/`_`，用来对付「展示名 V4.1flash vs 线上 v4.1-flash」这种写法差异 */
+const KNOWN_MODEL_FAMILIES_SQUASHED = new Set(
+  [...KNOWN_MODEL_FAMILIES].map((n) => String(n).replace(/[^a-z0-9]+/g, "")),
+)
+
+
 export function canonicalModelId(model) {
   const id = String(model ?? "")
   return MODEL_ALIASES[id] ?? LEGACY_DISPLAY_ALIASES[id] ?? SLOT_BY_DISPLAY[id] ?? id
 }
 
 /**
- * 本地拦截名单 —— 2026-12-17 按用户要求清空：不可用的模型也照常列出，
- * 由上游返回真实错误（claude/gpt → 4130001，kimi → 500，三个 404 槽位）。
- * 想恢复本地拦截，把 id 加回下面的数组即可，逻辑不变。
+ * 本地拦截名单 —— 上游确认「免费号无权限」（4130001 无效模型id）的 6 个槽位：
+ * claude-sonnet-4-6 / claude-opus-4-6 / claude-opus-4-6-thinking / gpt-5.4 /
+ * glm-5v-turbo-thinking / memory-compress。
+ *
+ * 0.4.0 起默认关闭：`staticModels()` / `providerModels()` 不对外声明（模型列表里看不到），
+ * 残留路由调到时 loader 本地 404（不出网）。想重新放出：把 id 从数组里删掉即可，逻辑不变。
+ * （2026-12-17 曾按用户要求清空过，0.4.0 按用户要求重新加入这 6 个。）
  */
-export const UNAVAILABLE_MODEL_IDS = Object.freeze([].map((id) => id.trim().toLowerCase()))
+export const UNAVAILABLE_MODEL_IDS = Object.freeze(
+  [
+    "claude-sonnet-4-6",
+    "claude-opus-4-6",
+    "claude-opus-4-6-thinking",
+    "gpt-5.4",
+    "glm-5v-turbo-thinking",
+    "memory-compress",
+  ].map((id) => id.trim().toLowerCase()),
+)
 
 /**
  * 模型是否属于明确的不可用名单。
@@ -373,7 +494,7 @@ export function staticModels() {
       attachment: Boolean(cap.vision),
       modalities: {
         input: cap.vision ? ["text", "image"] : ["text"],
-        output: ["text"],
+        output: cap.imageOutput ? ["image"] : ["text"],
       },
       tool_call: Boolean(cap.tools),
       reasoning: Boolean(cap.reasoning),
@@ -420,7 +541,10 @@ export function providerModels() {
           video: false,
           pdf: false,
         },
-        output: { text: true },
+        // ⚠ 纯生图模型要写 text:false —— magpie 的 DrawersOf 对插件模型看
+        //   `imagesOnly(m.OutputModalities)`（output 有 image 且没有 text），满足它就不必
+        //   让模型名去匹配 ImagesAPI 的关键词表（那只认得 gpt-image/imagen/imagine/… 这类）。
+        output: cap.imageOutput ? { text: false, image: true } : { text: true },
       },
       ...(cap.reasoning && cap.efforts ? { variants: variantsOf(cap.efforts) } : {}),
       limit: { context, output: DEFAULT_OUTPUT },

@@ -22,8 +22,9 @@ OUT=$(node scripts/sync-served.mjs --write 2>&1)
 echo "=== $(date '+%F %T') ===" >> "$LOG" 2>/dev/null || echo "=== $(date '+%F %T') ==="
 echo "$OUT" >> "$LOG" 2>/dev/null || echo "$OUT"
 if echo "$OUT" | grep -q "SYNC_WRITTEN"; then
-  systemctl restart magpie
-  echo "$(date '+%F %T') changed → restarted magpie" >> "$LOG" 2>/dev/null
+  # 不自动重启：重启会让插件宿主（含页面服务 3439）断几秒，用户正开着页面就会"读取账号失败"。
+  # 写回文件即可，下次部署/手动重启时生效。
+  echo "$(date '+%F %T') changed → 已写回，未重启（下次重启 magpie 生效）" >> "$LOG" 2>/dev/null
 else
   echo "$(date '+%F %T') nochange" >> "$LOG" 2>/dev/null
 fi

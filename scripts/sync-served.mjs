@@ -72,15 +72,26 @@ for (const slot of slots) {
 }
 
 // 对比（null 表示上游没回 model 字段 → 保留旧值不覆盖）
+// 上游对同一批模型会在 official / external 两个名字之间来回跳（同一后端），
+// 这种抖动不该被当成"上游改名"，否则每 6 小时的定时同步都会写文件 + 重启 magpie，
+// 页面（3439）跟着断一次 → 用户看到"读取账号失败"。同组内的互换直接忽略。
+// 上游其实按后端节点返回不同的尾缀：…-official / …-external / …-h20 / …-volcengine…
+// 同一家族的这些名字是同一批模型，不能当成"上游改名"（否则每 6 小时都写文件 + 重启）。
+const SUFFIX = /-(official|external|h20|volcengine|1017|261017)$/
+const canon = (n) => String(n || "").replace(SUFFIX, "")
+
 const changes = []
+const ignored = []
 for (const slot of slots) {
   if (!(slot in fresh)) continue
   const nxt = fresh[slot]
   if (nxt == null) continue
   const old = SERVED_BY_SLOT[slot]
-  if (old !== nxt) changes.push({ slot, old, nxt })
+  if (old === nxt) continue
+  if (canon(old) === canon(nxt)) { ignored.push({ slot, old, nxt }); continue }
+  changes.push({ slot, old, nxt })
 }
-console.log(JSON.stringify({ probed: Object.keys(fresh).length, changes }, null, 1))
+console.log(JSON.stringify({ probed: Object.keys(fresh).length, changes, ignored_aliases: ignored }, null, 1))
 if (changes.length === 0) {
   console.log("SERVED_BY_SLOT 已是最新，不用改")
   process.exit(0)
