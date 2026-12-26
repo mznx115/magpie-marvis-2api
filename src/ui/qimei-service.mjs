@@ -480,6 +480,8 @@ function pageUrl() {
 }
 
 function pageHtml() {
+  // esbuild 构建 EXE 时内嵌页面；源码运行 / magpie 插件走磁盘文件
+  if (typeof __QIMEI_UI_HTML__ === "string") return __QIMEI_UI_HTML__
   try {
     return readFileSync(pageUrl(), "utf8")
   } catch {
