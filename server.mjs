@@ -21,8 +21,11 @@ if (nodeMajor < 16 || (nodeMajor === 16 && nodeMinor < 20)) {
   process.exit(1)
 }
 
-// Node 16 没有全局 fetch / Response / Headers / TransformStream，补上；Node 18+ 是空操作
-createRequire(import.meta.url)("./src/web-globals.cjs")
+// Node 16 没有全局 fetch / Response / Headers / TransformStream，补上；Node 18+ 是空操作。
+// 打包后的 EXE 固定运行在 Node 22 上，且 CJS bundle 没有 import.meta.url，故跳过。
+if (typeof __MARVIS_BUNDLE__ === "undefined") {
+  createRequire(import.meta.url)("./src/web-globals.cjs")
+}
 
 // SEA 打包后 process.execPath 是可执行文件本身；源码运行用模块所在目录
 const IS_SEA = Boolean(process.getBuiltinModule?.("node:sea")?.isSea?.())

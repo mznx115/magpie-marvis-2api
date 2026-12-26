@@ -53,6 +53,7 @@ await build({
   define: {
     __ADMIN_HTML__: JSON.stringify(adminHtml),
     __QIMEI_DEFAULT__: JSON.stringify(qimeiDefault),
+    __MARVIS_BUNDLE__: "true",
   },
   logOverride: {
     "empty-import-meta": "silent",
