@@ -284,22 +284,33 @@ export const KNOWN_WIRE_MODELS = Object.freeze(
 export const MODEL_FAMILY_SUFFIX =
   /-(official|external|h20|volcengine|internal|preview|1017|261017|20251017)$/i
 
+/** 去掉节点尾缀后，再抹平 `-` `.` `_` 之类差异（`V4.1flash` 与 `v4.1-flash` 要能对上） */
+function squash(name) {
+  return String(name ?? "").toLowerCase().replace(MODEL_FAMILY_SUFFIX, "").replace(/[^a-z0-9]+/g, "")
+}
+
 export function modelFamily(name) {
   const raw = String(name ?? "").toLowerCase()
   const strict = raw.replace(MODEL_FAMILY_SUFFIX, "")
   if (KNOWN_MODEL_FAMILIES.has(strict)) return strict
+  const squashed = squash(raw)
+  if (KNOWN_MODEL_FAMILIES_SQUASHED.has(squashed)) return squashed
   // 上游新增了没见过的节点尾缀（如 -h200）：只要去掉最后一段后是已知家族，也算同族，
   // 这样新节点不会被误判成「换了模型」。
   const loose = strict.replace(/-[a-z0-9]+$/i, "")
   if (loose !== strict && KNOWN_MODEL_FAMILIES.has(loose)) return loose
-  return strict
+  const looseSq = squash(loose)
+  if (loose !== strict && KNOWN_MODEL_FAMILIES_SQUASHED.has(looseSq)) return looseSq
+  return squashed
 }
 
 /** 两个名字是不是同一家族的同一个模型（允许 official/external/h20 之类尾缀差异） */
 export function sameModelFamily(a, b) {
-  const fa = modelFamily(a)
-  const fb = modelFamily(b)
-  return !!fa && fa === fb
+  // 直接比「抹平后」的形态：展示名 `DeepSeek-V4.1flash-1017` 与线上 `deepseek-v4.1-flash-external`
+  // 去尾缀后仍差一个连字符，必须 squashed 之后才能对齐。
+  const fa = squash(a)
+  const fb = squash(b)
+  return !!fa && !!fb && fa === fb
 }
 
 export function expectedServedModel(slot) {
@@ -375,6 +386,12 @@ export const KNOWN_MODEL_FAMILIES = new Set(
     .map((n) => String(n).replace(MODEL_FAMILY_SUFFIX, "").toLowerCase())
     .filter(Boolean),
 )
+
+/** 同上，但抹平 `-`/`.`/`_`，用来对付「展示名 V4.1flash vs 线上 v4.1-flash」这种写法差异 */
+const KNOWN_MODEL_FAMILIES_SQUASHED = new Set(
+  [...KNOWN_MODEL_FAMILIES].map((n) => String(n).replace(/[^a-z0-9]+/g, "")),
+)
+
 
 export function canonicalModelId(model) {
   const id = String(model ?? "")

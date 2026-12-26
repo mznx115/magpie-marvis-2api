@@ -889,7 +889,10 @@ test("上游响应头 marvis-actual-model 透出为 x-marvis-actual-model（实�
     const req = requestFor("DeepSeek-V4.1flash-1017")
     const res = await (await loaderOf()).fetch(req.url, req.init)
     assert.equal(res.status, 200)
-    assert.equal(res.headers.get("x-marvis-actual-model"), "deepseek-v4.1-flash-official")
+    // 同族（-official 只是节点）→ 头里给**展示名**，宿主才不会标 swapped（issue #34）；
+    // 上游原名另放 x-marvis-upstream-model 供排查。
+    assert.equal(res.headers.get("x-marvis-actual-model"), "DeepSeek-V4.1flash-1017")
+    assert.equal(res.headers.get("x-marvis-upstream-model"), "deepseek-v4.1-flash-official")
     const out = await res.json()
     assert.equal(out.choices[0].message.content, "pong")
   } finally {
@@ -937,6 +940,30 @@ test("403 同签名第二次直接短路（不再打上游）", async () => {
     const payload = await second.json()
     assert.match(payload.error.message, /本地短路/)
     assert.equal(s.calls.length, before, "第二次不应再打上游")
+  } finally {
+    s.restore()
+  }
+})
+
+test("issue #34：真换了模型时 x-marvis-actual-model 仍透传上游原值（不掩盖信号）", async () => {
+  const s = stubFetch(
+    () =>
+      new Response(
+        JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion",
+          model: "hy4-flash",
+          choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+        }),
+        { status: 200, headers: { "content-type": "application/json", "marvis-actual-model": "hy4-flash" } },
+      ),
+  )
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017")
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get("x-marvis-actual-model"), "hy4-flash")
+    assert.equal(res.headers.get("x-marvis-upstream-model"), null)
   } finally {
     s.restore()
   }

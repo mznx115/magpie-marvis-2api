@@ -740,9 +740,15 @@ export function loaderHook(input, options = {}) {
           }
           const out = echoRequestedModel(normalizeStreaming(response), shown || wire)
           if (!actualModel) return out
+          // ⚠ 这个头是给**宿主**看的：magpie 流式响应不解析 SSE，直接拿 x-marvis-actual-model
+          // 跟请求的模型名比，一旦名字不同就标 swapped（issue #33 / #34）。
+          // 所以头里要放**展示名**（同族的话），上游原名另外放 x-marvis-upstream-model 供排查。
+          const sameFamily = Boolean(wire) && sameModelFamily(actualModel, wire)
+          const shownActual = sameFamily ? (shown || wire) : actualModel
           try {
             const hs = new Headers(out.headers)
-            hs.set("x-marvis-actual-model", actualModel)
+            hs.set("x-marvis-actual-model", shownActual)
+            if (shownActual !== actualModel) hs.set("x-marvis-upstream-model", actualModel)
             return new Response(out.body, { status: out.status, statusText: out.statusText, headers: hs })
           } catch {
             return out

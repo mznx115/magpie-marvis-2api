@@ -1,5 +1,27 @@
 # 更新记录
 
+## 0.5.6 — 2026-12-26
+
+### 修 issue #34：流式请求也会被标「实际 xxx」——响应头没跟着改写
+
+0.5.4 只改了**响应体**里的 model 回显；而 magpie 对流式响应不解析 SSE，直接读
+`x-marvis-actual-model` 跟请求的模型名比，名字不同就标 `swapped`。所以只要客户端带
+`stream: true`（Codex、DSH 都是），面板永远显示「实际 deepseek-v4.1-flash-external」。
+
+- `x-marvis-actual-model` 现在放**展示名**（同族时），宿主不会再标 swapped
+- 上游原名另放 `x-marvis-upstream-model`，排查时仍能看到真实落点
+- **真换了模型**（不属于同一家族，如 `hunyuan-2.0-instruct` → `hy4-flash`）仍然原样透传，信号不被掩盖
+
+### 修 `sameModelFamily()` 对展示名失效
+
+之前按「去尾缀后字符串相等」比较，展示名 `DeepSeek-V4.1flash-1017`（`V4.1flash` 没有连字符）
+去尾缀得 `deepseek-v4.1flash`，线上 `deepseek-v4.1-flash-external` 得 `deepseek-v4.1-flash`，
+两者不相等 → 同族判定失效，上游换个没见过的尾缀就会被误判成「换了模型」。
+
+- 比较前统一抹平 `-` `.` `_`：`deepseekv41flash` == `deepseekv41flash` ✅
+- `hy4` 与 `hy4-flash`、`hunyuan-2.0-instruct-*` 与 `hy4-flash` 仍判为**不同**（不同模型）
+- 新增回归测试：同族改写 + 真换模型不被掩盖
+
 ## 0.5.5 — 2026-12-26
 
 ### 「Marvis」页面版式重做（桌面两列 / 手机单列不横滚）
