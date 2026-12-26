@@ -742,4 +742,3 @@ def selfcheck() -> dict:
             "所以它只可能是一个泄漏出来的真值" % baked.hex()[:8])
     report["ok"] = True
     return report
-

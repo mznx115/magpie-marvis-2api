@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.join(_HERE, "qimei_pkg"))
 
 from uskey_local import mint_uskey  # noqa: E402
 
+
 CONFIG_PATH = os.environ.get("MARVIS_CONFIG") or os.path.join(_HERE, "config.json")
 STATE_PATH = os.environ.get("MARVIS_STATE") or os.path.join(_HERE, "qimei-devices.json")
 PORT = int(os.environ.get("USKEY_PORT", "4617"))
@@ -275,7 +276,12 @@ class H(BaseHTTPRequestHandler):
             return self._json(400, {"ok": False, "error": "bus_info required"})
 
         openid = openid_from_bus_info(bus_info)
-        qimei, source = qimei_for(openid)
+        if body.get("fresh"):
+            # 0.4.4：每次请求现申请一枚新 qimei（不落盘、不复用）
+            mac = random_mac()
+            qimei, source = synth_qimei(mac), "fresh:" + mac
+        else:
+            qimei, source = qimei_for(openid)
         if not qimei:
             return self._json(503, {"ok": False, "error": "qimei36 unavailable",
                                     "qimei_source": source})

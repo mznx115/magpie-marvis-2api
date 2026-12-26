@@ -138,7 +138,8 @@ jobs:
           # tgz：npm pack 的标准产物
           npm pack --pack-destination .
           ls -l *.zip *.tgz
-          gh release upload "$REF_NAME" *.zip *.tgz --clobber
+          # get-official-qimei.ps1 单独挂一份：magpie 装在服务器上的人，在自己 Windows 电脑上下载这个脚本即可取 qimei
+          gh release upload "$REF_NAME" *.zip *.tgz scripts/get-official-qimei.ps1 --clobber
 
   npm:
     runs-on: ubuntu-latest

@@ -1,0 +1,68 @@
+name: stats
+
+# 下载量快照：**只写 `stats` 分支**，不往 main 提交
+# —— 主分支每来一个提交，magpie 就会给所有用户弹「插件有更新」（issue #31）。
+on:
+  schedule:
+    - cron: "20 * * * *" # 每小时 :20 跑一次（UTC），让下载数每小时更新
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: stats
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取 main（脚本与工具在 main 上）
+        uses: actions/checkout@v4
+        with:
+          path: src
+          fetch-depth: 1
+
+      - name: 取 stats 分支（没有就从空分支建）
+        run: |
+          cd "$GITHUB_WORKSPACE"
+          git init -q out
+          cd out
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth 1 origin stats 2>/dev/null; then
+            git checkout -q -B stats FETCH_HEAD
+            echo "已取到 stats 分支"
+          else
+            git checkout -q --orphan stats
+            echo "stats 分支不存在，新建"
+          fi
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 装画图依赖
+        run: python3 -m pip install --quiet matplotlib
+
+      - name: 抓快照 + 生成折线图（只写 stats/，不动 README）
+        run: |
+          mkdir -p out/stats
+          cd src
+          GITHUB_REPOSITORY="${GITHUB_REPOSITORY}" python3 tools/stats_snapshot.py --no-readme --chart-out stats/chart.png
+          cp -f stats/history.json stats/summary.json stats/README.md ../out/stats/
+          [ -f stats/chart.png ] && cp -f stats/chart.png ../out/stats/ || echo "没有 chart.png，跳过"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 提交到 stats 分支
+        run: |
+          cd out
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stats
+          if git diff --cached --quiet; then
+            echo "没有变化，跳过提交"
+            exit 0
+          fi
+          git commit -q -m "stats: 下载量快照 $(date -u +%F)"
+          git push -q origin stats
+          echo "已推送到 stats 分支（main 不动）"

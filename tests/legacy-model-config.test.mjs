@@ -27,6 +27,8 @@ import {
   providerModels,
   UNAVAILABLE_MODEL_IDS,
   isUnavailableModel,
+  MODEL_ALIASES,
+  displayModelId,
 } from "../src/context.mjs"
 import { mergeModels } from "../src/hooks/config.mjs"
 
@@ -147,9 +149,13 @@ test.skip("denylist 与保留共存：混合输入下 kimi 走、app-auto 留", 
 // ── 4. 数字 0..7 仍归一真实显示名 ────────────────────────────────
 
 test("旧数字下标 0..7 归一成真实显示名，apiId 保留槽位名", () => {
-  const list = Object.values(defaults)
+  // 0..7 的别名按 TABLE 固定下标走；0.4.0 关掉的槽位（claude/gpt）不再在 defaults 里，跳过即可
   const user = Object.fromEntries(
-    list.map((m, i) => [String(i), { ...m, id: String(i), name: String(i) }]),
+    Object.keys(MODEL_ALIASES)
+      .filter((i) => Number(i) < 8)
+      .map((i) => [i, defaults[displayModelId(MODEL_ALIASES[i])]])
+      .filter(([, m]) => m)
+      .map(([i, m]) => [i, { ...m, id: i, name: i }]),
   )
   const merged = mergeModels(defaults, user)
 

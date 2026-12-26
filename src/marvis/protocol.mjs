@@ -11,8 +11,9 @@
 //   换成浏览器 UA 或 magpie 自己的 UA 都会被风控拦（4100404）。
 
 import { createHash, randomUUID } from "node:crypto"
+import * as zlib from "node:zlib"
 import { ACCESS_KEY, BUSINESS_ID, CLIENT, BROWSER_UA, BASE } from "../context.mjs"
-import { uskeyOf, qimei36, pairOf } from "./fingerprint.mjs"
+import { uskeyOf, pairOf } from "./fingerprint.mjs"
 
 /**
  * 模型网关要求的 `Ual-Access-MarvisExt` 值。
@@ -52,18 +53,20 @@ export async function marvisExt(acct, opts = {}) {
   })
   // 一次拿回 uskey 与**同源**的 qimei36：v4 出票桥按 bus_info 里的 originOpenID
   // 分配设备（有真机值共用，没有则每账号一台随机设备），分开取会拿到不同设备 → 4100404。
-  const pair = await pairOf(busInfo, acct.guid ?? "")
-  const qimei = pair.qimei36 || qimei36()
+  const pair = await pairOf(busInfo, acct.guid ?? "", { fresh: opts.qimeiFresh === true })
+  const qimei = pair.qimei36 || ""
   const uskey = pair.uskey || uskeyOf(BUSINESS_ID, busInfo, acct.guid ?? "")
   return JSON.stringify({
     ...(qimei ? { qimei36: qimei } : {}),
-    osVersion: "Windows-10-10.0.26200",
+    osVersion: "Windows-10-10.0.20348",
     guid: acct.guid ?? "",
     uskey,
     nonce,
-    reqScene: 1,
+    reqScene: opts.scene === "agent_chat" ? 0 : 1,
     taskType: "user",
-    clientVersion: acct.clientVersion ?? "1.60.3300.765",
+    clientVersion: acct.clientVersion ?? "1.60.3800.870",
+    clientPlatform: "Windows",
+    clientPlatformVersion: "1.60.3800.108",
     isIoa: false,
   })
 }
@@ -75,10 +78,16 @@ export async function marvisExt(acct, opts = {}) {
  * @param {{ scene?: string, agentTag?: string, conversationId?: string, responseId?: string }} [opts]
  * @returns {Record<string, string>}
  */
+// 运行时能不能解 zstd —— Node 22.15+ 的 zlib 有 zstdDecompressSync；Node 18 没有。
+// 官方是 "gzip, deflate, br, zstd"：能解就照发，解不了就不发（发了收到 zstd 会变乱码）。
+const ZSTD_OK = typeof zlib.zstdDecompressSync === "function"
+export const ACCEPT_ENCODING = ZSTD_OK ? "gzip, deflate, br, zstd" : "gzip, deflate, br"
+
 export async function llmHeaders(acct, opts = {}) {
   const ext = await marvisExt(acct, opts)
   return {
     Accept: "application/json",
+    "Accept-Encoding": ACCEPT_ENCODING,
     "Content-Type": "application/json",
     "User-Agent": CLIENT,
     "X-Stainless-Lang": "python",
@@ -89,11 +98,15 @@ export async function llmHeaders(acct, opts = {}) {
     "X-Stainless-Runtime-Version": "3.11.9",
     "X-Stainless-Async": "async:asyncio",
     "X-Stainless-Raw-Response": "true",
+    "X-Stainless-Read-Timeout": "600.0",
+    "X-Stainless-Retry-Count": "0",
     Authorization: "Bearer placeholder",
     "Ual-Access-Openid": acct.openid,
     "Ual-Access-Access-Token": acct.accessToken,
-    "Ual-Access-Login-Type": acct.loginType ?? "1",
+    // 聊天请求恒为 6（官方 agent_chat 抓包）；QQ/微信的 1/2 只用于 /v3 业务接口
+    "Ual-Access-Login-Type": "6",
     "Ual-Access-Guid": acct.guid ?? "",
+    "Ual-Access-Requestid": opts.responseId ?? "",
     "Marvis-AgentTag": opts.agentTag ?? "auto_discovery",
     "Marvis-Conversation-ID": opts.conversationId ?? "",
     "Marvis-Response-ID": opts.responseId ?? "",
