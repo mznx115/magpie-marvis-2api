@@ -30,6 +30,7 @@ process.env.MAGPIE_CONFIG = process.env.MAGPIE_CONFIG || DATA_DIR
 
 const HOST = process.env.HOST || "127.0.0.1"
 const PORT = Number(process.env.PORT || 8787)
+const QIMEI_PAGE_PORT = Number(process.env.MARVIS_PAGE_PORT || 3439)
 const MAX_BODY = 64 * 1024 * 1024
 const LOGIN_TTL_MS = 30 * 60_000
 const QUOTA_TTL_MS = 60_000
@@ -747,6 +748,7 @@ export async function startServer({
   if (!quiet) {
     console.log(`Marvis 网关已启动：http://${host}:${boundPort}`)
     console.log(`管理页：http://${host}:${boundPort}/`)
+    console.log(`QIMEI 页面：http://127.0.0.1:${QIMEI_PAGE_PORT}/`)
     console.log(`OpenAI Base URL：http://${host}:${boundPort}/v1`)
     console.log(`账号文件：${ACCOUNTS_FILE}`)
   }
