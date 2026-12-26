@@ -45,6 +45,9 @@ export function maskPhone(raw) {
     digits = digits.slice(4)
   } else if (digits.startsWith("86") && digits.length === 13) {
     digits = digits.slice(2)
+  } else if (digits.startsWith("86") && digits.length > 11) {
+    // 86 + 不足 11 位（如 86 + 10 位 = 12 位）不是手机号，不能把它当裸 12 位号码打码
+    return ""
   }
   // 短号打码会把原号码全部暴露（7 位 → 前 3 + 后 4 就是全部），返回空串让调用方回退。
   if (digits.length < 11) return ""

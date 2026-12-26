@@ -74,13 +74,49 @@ async function readLimited(response) {
   return Buffer.concat(chunks, total)
 }
 
+/** 把 IPv6 文本（含 :: 缩写与末尾点分 IPv4）展开成 8 个 16 位整数；非法返回 null */
+function ipv6Groups(input) {
+  let s = String(input).toLowerCase().split("%")[0]
+  const lastColon = s.lastIndexOf(":")
+  if (lastColon >= 0 && s.slice(lastColon + 1).includes(".")) {
+    const v4 = s.slice(lastColon + 1).split(".").map(Number)
+    if (v4.length !== 4 || v4.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null
+    s = s.slice(0, lastColon + 1) + ((v4[0] << 8) | v4[1]).toString(16) + ":" + ((v4[2] << 8) | v4[3]).toString(16)
+  }
+  const halves = s.split("::")
+  if (halves.length > 2) return null
+  const parse = (part) => (part ? part.split(":").map((h) => (/^[0-9a-f]{1,4}$/.test(h) ? parseInt(h, 16) : NaN)) : [])
+  const left = parse(halves[0])
+  const right = halves.length === 2 ? parse(halves[1]) : []
+  if ([...left, ...right].some((n) => !Number.isInteger(n))) return null
+  let groups
+  if (halves.length === 2) {
+    const fill = 8 - left.length - right.length
+    if (fill < 0) return null
+    groups = [...left, ...Array(fill).fill(0), ...right]
+  } else {
+    groups = left
+  }
+  return groups.length === 8 ? groups : null
+}
+
 function isPrivateIp(ip) {
   if (ip.includes(":")) {
-    const lower = ip.toLowerCase()
-    if (lower === "::1" || lower === "::") return true
-    if (lower.startsWith("fe80:") || lower.startsWith("fc") || lower.startsWith("fd")) return true
-    const mapped = lower.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/)
-    if (mapped) return isPrivateIp(mapped[1])
+    const g = ipv6Groups(ip)
+    if (!g) return true
+    // ::/64 覆盖 ::、::1、旧式 IPv4-compatible、IPv4-mapped（含十六进制写法）与 IPv4-translated
+    if (g[0] === 0 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true
+    // 64:ff9b::/96 NAT64 / 64:ff9b:1::/48 本地 NAT64
+    if (g[0] === 0x0064 && g[1] === 0xff9b) return true
+    // 100::/64 丢弃前缀；2001::/32 Teredo；2001:db8::/32 文档；2002::/16 6to4
+    if (g[0] === 0x0100 && g[1] === 0 && g[2] === 0 && g[3] === 0) return true
+    if (g[0] === 0x2001 && (g[1] === 0 || g[1] === 0x0db8)) return true
+    if (g[0] === 0x2002) return true
+    // 3fff::/20 文档；fc00::/7 唯一本地；fe80::/10 链路本地；fec0::/10 站点本地；ff00::/8 组播
+    if ((g[0] & 0xfff0) === 0x3ff0) return true
+    if ((g[0] & 0xfe00) === 0xfc00) return true
+    if ((g[0] & 0xffc0) === 0xfe80 || (g[0] & 0xffc0) === 0xfec0) return true
+    if ((g[0] & 0xff00) === 0xff00) return true
     return false
   }
   const parts = ip.split(".").map(Number)
@@ -92,6 +128,7 @@ function isPrivateIp(ip) {
   if (a === 172 && b >= 16 && b <= 31) return true
   if (a === 192 && b === 168) return true
   if (a === 192 && b === 0) return true // 192.0.0/24 与 192.0.2/24 文档段一并拒绝
+  if (a === 192 && b === 88 && parts[2] === 99) return true // 6to4 中继任播（已废弃）
   if (a === 198 && (b === 18 || b === 19 || b === 51)) return true
   if (a === 203 && b === 0) return true
   if (a >= 224) return true // 组播 / 保留

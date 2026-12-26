@@ -2,6 +2,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 import * as mod from "../src/marvis/local-uskey.mjs"
+import { fetchUskey } from "../src/marvis/uskey-service.mjs"
 
 const Q = "0123456789abcdef0123456789abcdef0123"
 const BUS =
@@ -17,4 +18,27 @@ test("mintUskey 固定出 504 字符（v1）；v2 已移除", () => {
 
 test("selftest 出 504", () => {
   assert.equal(mod.selftest().length, 504)
+})
+
+test("fetchUskey 兼容导出：配置 MARVIS_USKEY_URL 时不再 ReferenceError，fresh 透传", async () => {
+  const prevUrl = process.env.MARVIS_USKEY_URL
+  const prevFetch = globalThis.fetch
+  process.env.MARVIS_USKEY_URL = "http://127.0.0.1:9/uskey"
+  let sent = null
+  globalThis.fetch = async (_url, init) => {
+    sent = JSON.parse(init.body)
+    return new Response(JSON.stringify({ uskey: "U".repeat(504) }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    })
+  }
+  try {
+    const uskey = await fetchUskey(BUS, "GUID", { fresh: true })
+    assert.equal(uskey.length, 504)
+    assert.equal(sent.fresh, true)
+  } finally {
+    globalThis.fetch = prevFetch
+    if (prevUrl === undefined) delete process.env.MARVIS_USKEY_URL
+    else process.env.MARVIS_USKEY_URL = prevUrl
+  }
 })

@@ -6,7 +6,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import { buildImagePrompt, parseImageSize, ImageError, classifyImageFailure } from "../src/marvis/image.mjs"
+import { buildImagePrompt, parseImageSize, ImageError, classifyImageFailure, generateImages } from "../src/marvis/image.mjs"
 
 test("parseImageSize：x / × / * 都认，auto 与空值返回空文本", () => {
   assert.deepEqual(parseImageSize("1024x1024"), { text: "1024x1024", width: 1024, height: 1024 })
@@ -68,4 +68,36 @@ test("classifyImageFailure：与宿主换账号口径一致（402/401/风控 →
   assert.equal(e.status, 502)
   e = classifyImageFailure(503, "unavailable")
   assert.equal(e.status, 502)
+})
+
+test("轮询 GetTask 遇到 HTTP 500 / JSON-RPC error 立即报错，不拖到 900 秒超时", async () => {
+  const prevFetch = globalThis.fetch
+  const realSetTimeout = globalThis.setTimeout
+  // 把轮询等待压到 1ms，测试不真的等 2 秒
+  globalThis.setTimeout = (fn, ms, ...args) => realSetTimeout(fn, Math.min(Number(ms) || 0, 1), ...args)
+  try {
+    for (const poll of [
+      () => new Response("boom", { status: 500 }),
+      () => new Response(JSON.stringify({ jsonrpc: "2.0", id: "poll", error: { code: -32603, message: "internal boom" } }), { status: 200, headers: { "content-type": "application/json" } }),
+    ]) {
+      globalThis.fetch = async (url, init) => {
+        if (String(url).endsWith("/rpc") && String(init?.body || "").includes("SendStreamingMessage")) {
+          return new Response('data: {"result":{"task":{"id":"task-1"}}}\n\n', {
+            status: 200,
+            headers: { "content-type": "text/event-stream" },
+          })
+        }
+        return poll()
+      }
+      const started = Date.now()
+      await assert.rejects(
+        () => generateImages({ openid: "OID", accessToken: "TOK", guid: "GUID" }, { prompt: "cat", signal: new AbortController().signal }),
+        (err) => err instanceof ImageError && (err.status === 502 || err.status === 504) && /boom/.test(err.message),
+      )
+      assert.ok(Date.now() - started < 1000, "不应等待 900 秒超时")
+    }
+  } finally {
+    globalThis.fetch = prevFetch
+    globalThis.setTimeout = realSetTimeout
+  }
 })

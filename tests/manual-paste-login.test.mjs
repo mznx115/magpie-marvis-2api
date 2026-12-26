@@ -253,3 +253,21 @@ test("裸 code 只能换一次（暂存被消费后，再贴同一条会报错�
     s.restore()
   }
 })
+
+test("并发手动登录 + 裸 code 不串号：各用各的 guid", async () => {
+  const s = stubFetch()
+  try {
+    const m = manual("QQ")
+    const a = await m.authorize()
+    const b = await m.authorize()
+    const authA = await a.callback(CODE)
+    const authB = await b.callback(CODE)
+    assert.notEqual(authA.metadata.guid, authB.metadata.guid, "两次登录必须用各自生成的 guid")
+    const exchanges = s.calls.filter((c) => c.url.includes(OAUTH_PATH))
+    assert.equal(exchanges.length, 2)
+    assert.equal(exchanges[0].init.headers["Ual-Access-Guid"], authA.metadata.guid)
+    assert.equal(exchanges[1].init.headers["Ual-Access-Guid"], authB.metadata.guid)
+  } finally {
+    s.restore()
+  }
+})

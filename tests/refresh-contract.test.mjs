@@ -316,3 +316,59 @@ test("refresh：网络异常时抛可读错误（不是 undefined is not a funct
     restore()
   }
 })
+
+test("refresh：微信账号响应没带有效期字段时按 2 小时兜底（不是 30 天）", async () => {
+  const restore = stubFetch(async (url) => {
+    if (String(url).includes("marvis_get_user_info")) return new Response("no", { status: 404 })
+    return refreshResponse({ access_token: "mv_2", refresh_token: "RT_NEW_WX_TTL" })
+  })
+  try {
+    const before = Date.now()
+    const out = await refreshHook()(
+      account({
+        access: "mv_OLD",
+        refresh: "RT_OLD_WX_TTL",
+        metadata: { openid: "OID_WX_TTL", guid: "5".repeat(32), loginType: "2" },
+      }),
+    )
+    const ttl = out.expires - before
+    assert.ok(ttl >= 7_000_000 && ttl <= 7_300_000, `微信兜底应约 2 小时，实际 ${ttl}ms`)
+  } finally {
+    restore()
+  }
+})
+
+test("refresh：同一 openid 换了新 refresh_token 后不回放旧凭据的成功结果", async () => {
+  let refreshCalls = 0
+  const restore = stubFetch(async (url, init) => {
+    if (String(url).includes("marvis_get_user_info")) return new Response("no", { status: 404 })
+    refreshCalls += 1
+    const body = JSON.parse(init.body)
+    const rt = body.userInfo.refreshToken
+    return refreshResponse(rt === "RT_OLD_REPLAY" ? { access_token: "A_OLD", refresh_token: "R_OLD" } : { access_token: "A_NEW", refresh_token: "R_NEW" })
+  })
+  try {
+    const oldAcct = account({
+      access: "mv_OLD",
+      refresh: "RT_OLD_REPLAY",
+      metadata: { openid: "OID_REPLAY", guid: "6".repeat(32), loginType: "1" },
+    })
+    const first = await refreshHook()(oldAcct)
+    assert.equal(first.access, "A_OLD")
+    const again = await refreshHook()(oldAcct)
+    assert.equal(again.access, "A_OLD")
+    assert.equal(refreshCalls, 1, "同一旧凭据的短时间重复调用才允许回放")
+
+    const newAcct = account({
+      access: "mv_NEW_LOGIN",
+      refresh: "RT_NEW_LOGIN",
+      metadata: { openid: "OID_REPLAY", guid: "6".repeat(32), loginType: "1" },
+    })
+    const fresh = await refreshHook()(newAcct)
+    assert.equal(refreshCalls, 2, "新 refresh_token 必须真的去上游刷新，不能回放旧结果")
+    assert.equal(fresh.access, "A_NEW")
+    assert.equal(fresh.refresh, "R_NEW")
+  } finally {
+    restore()
+  }
+})

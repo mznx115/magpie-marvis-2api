@@ -101,3 +101,15 @@ test("parseLoginState：垃圾文本返回 null", () => {
   assert.equal(parseLoginState("hello world"), null)
   assert.equal(parseLoginState(undefined), null)
 })
+
+test("parseLoginState：微信非 hex openid 也能解析（cookie 与 JSON 两种形态）", () => {
+  const wxOpenid = "oUpF8uMuAJO_M2pxb1Q9zNjWeS6o"
+  const cookie = `openid=${wxOpenid}; accesstoken=${ACCESS}; refreshtoken=${REFRESH}; logintype=WX`
+  const a = parseLoginState(cookie)
+  assert.ok(a, "微信 openid 不应被 hex 正则拦掉")
+  assert.equal(a.openid, wxOpenid)
+  assert.equal(a.loginType, "2")
+  const j = parseLoginState(`{"openid":"${wxOpenid}","accessToken":"${ACCESS}","refreshToken":"${REFRESH}"}`)
+  assert.ok(j)
+  assert.equal(j.openid, wxOpenid)
+})

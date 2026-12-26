@@ -337,7 +337,7 @@ export async function exchangeCode(code, loginType, guid, state) {
   const biz = Number(body?.code ?? 0)
 
   if (accessToken && openid && (biz === 0 || Number.isNaN(biz))) {
-    return normalize(info, accessToken, openid, { guid })
+    return normalize(info, accessToken, openid, { guid, loginType })
   }
 
   throw loginError(biz || res.status, body?.msg ?? "未返回 access_token / openid")
@@ -417,7 +417,7 @@ export async function parseCallback(callbackUrl, body, opts = {}) {
       if (typeof biz === "number" && biz !== 0) {
         throw loginError(biz, body0.msg ?? "未返回用户信息")
       }
-      if (accessToken && openid) return normalize(info, accessToken, openid, { guid })
+      if (accessToken && openid) return normalize(info, accessToken, openid, { guid, loginType })
     }
   }
 
@@ -437,10 +437,15 @@ export async function parseCallback(callbackUrl, body, opts = {}) {
  * @param {any} info
  * @param {string} accessToken
  * @param {string} openid
- * @param {{ guid?: string, appid?: string, scope?: string, isLocked?: boolean }} [extra]
+ * @param {{ guid?: string, loginType?: string, appid?: string, scope?: string, isLocked?: boolean }} [extra]
  */
 function normalize(info, accessToken, openid, extra = {}) {
   const nickname = info?.nick_name ? safeDecode(info.nick_name) : ""
+  const rawLoginType = info?.login_type
+  const loginType =
+    rawLoginType !== undefined && rawLoginType !== null && String(rawLoginType).trim() !== ""
+      ? loginTypeCode(rawLoginType)
+      : loginTypeCode(extra.loginType)
   return {
     openid: String(openid),
     accessToken: String(accessToken),
@@ -450,11 +455,11 @@ function normalize(info, accessToken, openid, extra = {}) {
     avatar: info?.head_img_url ? safeDecode(info.head_img_url) : undefined,
     // ⚠ `Ual-Access-Login-Type` 的真实取值：QC→"1"、WX/WXAPP→"2"
     //   （渲染层 `yct={QC:"1",WX:"2",WXAPP:"2"}`）。不是 6。
-    loginType: loginTypeCode(info?.login_type),
+    loginType,
     // ⚠ 别再用 `> 1e9` 三目：`expires_in` 是**相对秒数**（微信只有 7200 = 2 小时），
     //   被判成「不是绝对时间戳」后回退 30 天 —— 微信 token 2 小时就过期，插件却以为还有 30 天。
     //   统一走 expiresAtOf（绝对/相对/兜底三分支）。
-    expiresAt: expiresAtOf(info, { fallbackMs: ttlFor(loginTypeCode(info?.login_type)) }),
+    expiresAt: expiresAtOf(info, { fallbackMs: ttlFor(loginType) }),
     // 落盘用：guid 必须与换取时那个**同一个**（后续请求要靠它做设备标识）
     ...(extra.guid ? { guid: String(extra.guid) } : {}),
     ...(extra.appid ? { appid: String(extra.appid) } : {}),
