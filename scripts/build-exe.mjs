@@ -34,6 +34,7 @@ if (nodeMajor < 22 || (nodeMajor === 22 && nodeMinor < 19)) {
 
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"))
 const adminHtml = readFileSync(join(ROOT, "web", "admin.html"), "utf8")
+const qimeiUiHtml = readFileSync(join(ROOT, "page", "ui.html"), "utf8")
 const qimeiDefault = JSON.parse(readFileSync(join(ROOT, "src", "marvis", "qimei-default.json"), "utf8"))
 
 rmSync(BUILD, { recursive: true, force: true })
@@ -52,6 +53,7 @@ await build({
   charset: "utf8",
   define: {
     __ADMIN_HTML__: JSON.stringify(adminHtml),
+    __QIMEI_UI_HTML__: JSON.stringify(qimeiUiHtml),
     __QIMEI_DEFAULT__: JSON.stringify(qimeiDefault),
     __MARVIS_BUNDLE__: "true",
   },
@@ -65,6 +67,7 @@ await build({
 const bundleText = readFileSync(bundlePath, "utf8")
 for (const [name, marker] of [
   ["web/admin.html", "Marvis 网关管理"],
+  ["page/ui.html", "腾讯 Marvis 的账号、额度与设备 QIMEI36。"],
   ["qimei-default.json", "snowflake.qq.com/ola/v2"],
 ]) {
   if (!bundleText.includes(marker)) {
