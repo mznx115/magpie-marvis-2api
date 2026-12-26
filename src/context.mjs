@@ -305,6 +305,23 @@ export function modelFamily(name) {
 }
 
 /** 两个名字是不是同一家族的同一个模型（允许 official/external/h20 之类尾缀差异） */
+/**
+ * 按「家族」找出客户端看到的展示名。
+ *
+ * 有些槽位的展示名本身就是线上名（`deepseek-v4.1-flash-official`），直接拿它当 `shown`
+ * 会让宿主以为「换了模型」（issue #34）。这里按家族反查 TABLE 里真正的展示名
+ * （`deepseek-v4.1-flash-external` → `DeepSeek-V4.1flash-1017`）。
+ */
+export function displayForFamily(name) {
+  const target = squash(name)
+  if (!target) return null
+  for (const [slot, display] of TABLE) {
+    if (squash(display) === target) return display
+    if (squash(slot) === target) return display
+  }
+  return null
+}
+
 export function sameModelFamily(a, b) {
   // 直接比「抹平后」的形态：展示名 `DeepSeek-V4.1flash-1017` 与线上 `deepseek-v4.1-flash-external`
   // 去尾缀后仍差一个连字符，必须 squashed 之后才能对齐。

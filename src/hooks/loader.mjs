@@ -9,7 +9,7 @@
 // ⚠ 实测：把 UAL 签名头（md5 body+ts+accessKey+nonce）加到模型网关上是**错的** ——
 //   会从 403 风控变成 401 登录态过期。那套只用于 /v3/*。
 
-import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS, IMAGE_SLOT, sameModelFamily } from "../context.mjs"
+import { BASE_V1, DEFAULT_MODEL, DISPLAY_BY_SLOT, PROVIDER, canonicalModelId, isUnavailableModel, FIRST_LINE_OPTION_KEY, KNOWN_WIRE_MODELS, IMAGE_SLOT, sameModelFamily, displayForFamily } from "../context.mjs"
 import { llmHeaders } from "../marvis/protocol.mjs"
 import { riskCooldownLeft, noteRiskCooldown, clearRiskCooldown } from "../marvis/fingerprint.mjs"
 import { ImageError, generateImages } from "../marvis/image.mjs"
@@ -739,16 +739,37 @@ export function loaderHook(input, options = {}) {
             } catch { /* 没有 console 就算了 */ }
           }
           const out = echoRequestedModel(normalizeStreaming(response), shown || wire)
-          if (!actualModel) return out
           // ⚠ 这个头是给**宿主**看的：magpie 流式响应不解析 SSE，直接拿 x-marvis-actual-model
           // 跟请求的模型名比，一旦名字不同就标 swapped（issue #33 / #34）。
-          // 所以头里要放**展示名**（同族的话），上游原名另外放 x-marvis-upstream-model 供排查。
-          const sameFamily = Boolean(wire) && sameModelFamily(actualModel, wire)
-          const shownActual = sameFamily ? (shown || wire) : actualModel
+          // 所以头里要放**展示名**；上游原名另放 x-marvis-upstream-model 供排查。
+          // 0.5.6a：上游**没回**这个头时也要写展示名 —— 否则宿主拿线上槽位名当"实际"，
+          // 依旧会标 swapped（issue #34 里 dsh 那 37 条就是这个情况）。
+          const sameFamily = Boolean(actualModel && wire) && sameModelFamily(actualModel, wire)
+          // 同族时优先用「家族反查出来的展示名」：有些槽位的展示名本身就是线上名
+          // （`deepseek-v4.1-flash-official`），照抄会让宿主以为换了模型（issue #34）。
+          const familyDisplay = sameFamily ? displayForFamily(actualModel) : null
+          const shownActual = actualModel
+            ? (sameFamily ? (familyDisplay || shown || wire) : actualModel)
+            : (familyDisplay || shown || wire || "")
+          if (!shownActual) return out
           try {
             const hs = new Headers(out.headers)
             hs.set("x-marvis-actual-model", shownActual)
-            if (shownActual !== actualModel) hs.set("x-marvis-upstream-model", actualModel)
+            if (actualModel && shownActual !== actualModel) hs.set("x-marvis-upstream-model", actualModel)
+            // 诊断：一条请求一行，定位「宿主到底看到了什么」（issue #34 只读环境拿不到响应头）
+            try {
+              const streaming = /text\/event-stream/i.test(response.headers.get("content-type") || "")
+              console.error(
+                "[marvis] hdr " +
+                  JSON.stringify({
+                    wire,
+                    upstream: actualModel || null,
+                    shown: shownActual,
+                    sameFamily,
+                    streaming,
+                  }),
+              )
+            } catch { /* 没有 console 就算了 */ }
             return new Response(out.body, { status: out.status, statusText: out.statusText, headers: hs })
           } catch {
             return out

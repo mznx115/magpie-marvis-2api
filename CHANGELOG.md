@@ -1,5 +1,21 @@
 # 更新记录
 
+## 0.5.5-alpha.1（= 0.5.5a，供 issue #34 测试）— 2026-12-26（**临时测试包，不是正式版**）
+
+### 针对 issue #34 复查的补充修复
+
+- **上游没回 `marvis-actual-model` 时，也写 `x-marvis-actual-model`（展示名）**
+  0.5.6 只在「上游给了这个头」时才改写；如果上游没给，宿主会拿线上槽位名当"实际"，
+  流式请求依旧被标 `swapped`（复查里 dsh 那 37 条就是这种）。
+- 新增诊断日志（每条成功请求一行）：
+  `[marvis] hdr {"wire":"…","upstream":"…","shown":"…","sameFamily":true,"streaming":true}`
+  —— 用来判断宿主看到的到底是哪个名字；若这行里 `shown` 已是展示名而面板仍标 swapped，
+  那问题在宿主侧（magpie 不看这个头），需要转上游仓库。
+- 同族改写改用「**家族反查出来的展示名**」：有些槽位的展示名本身就是线上名
+  （`deepseek-v4.1-flash-official`），照抄会让宿主以为换了模型
+  → `deepseek-v4.1-flash-official` / `-external` 都映射回 `DeepSeek-V4.1flash-1017`
+- 回归测试 +1（上游无头时头里仍是展示名）→ 212 pass
+
 ## 0.5.6 — 2026-12-26
 
 ### 修 issue #34：流式请求也会被标「实际 xxx」——响应头没跟着改写

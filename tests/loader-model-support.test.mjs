@@ -968,3 +968,27 @@ test("issue #34：真换了模型时 x-marvis-actual-model 仍透传上游原值
     s.restore()
   }
 })
+
+test("issue #34：上游没给 marvis-actual-model 时，响应头也要写展示名（不能漏线上槽位名）", async () => {
+  const s = stubFetch(
+    () =>
+      new Response(
+        JSON.stringify({
+          id: "chatcmpl-test",
+          object: "chat.completion",
+          model: "deepseek-v4.1-flash-external",
+          choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+        }),
+        { status: 200, headers: { "content-type": "text/event-stream" } },
+      ),
+  )
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017")
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get("x-marvis-actual-model"), "DeepSeek-V4.1flash-1017")
+    assert.equal(res.headers.get("x-marvis-upstream-model"), null)
+  } finally {
+    s.restore()
+  }
+})
