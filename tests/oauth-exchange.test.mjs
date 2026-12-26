@@ -176,6 +176,31 @@ test("兼容 200 + 扁平 JSON（没有 user_info 包一层）", async () => {
   }
 })
 
+test("200 JSON 缺 login_type：沿用调用方 loginType，微信不误判成 QQ / 30 天", async () => {
+  const payload = { code: 0, user_info: { openid: "WXOPENID000000000000000000000000", access_token: "WX_JSON_TOKEN" } }
+  const s = stubFetch(
+    () =>
+      new Response(JSON.stringify(payload), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      }),
+  )
+  try {
+    const before = Date.now()
+    const acct = await exchangeCode(CODE, "WX", GUID)
+    assert.equal(acct.loginType, "2", "缺 login_type 时要用 exchangeCode 的 WX，而不是默认 QQ")
+    assert.ok(acct.expiresAt - before >= 7000e3 && acct.expiresAt - before <= 7300e3, "微信兜底有效期应是 2 小时")
+    const viaCallback = await parseCallback(
+      `https://yybadaccess.3g.qq.com${OAUTH_PATH}?code=${CODE}&state=${GUID}`,
+      JSON.stringify(payload),
+      { loginType: "WX", guid: GUID },
+    )
+    assert.equal(viaCallback.loginType, "2", "parseCallback 的 JSON 兜底同样沿用 loginType")
+  } finally {
+    s.restore()
+  }
+})
+
 test("-109：含义是「参数检查未通过」，不是「授权码过期 / 账号错」", async () => {
   const s = stubFetch(() => jsonError(-109, "params invalid"))
   try {

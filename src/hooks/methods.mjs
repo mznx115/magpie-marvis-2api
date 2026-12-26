@@ -48,15 +48,15 @@ const pendingDevices = createDeviceRegistry()
 const pendingManual = createDeviceRegistry({ ttlMs: 30 * 60_000 })
 
 /**
- * 最近一次手动粘贴登录的 state / guid（裸 code 兜底）。
+ * 手动粘贴登录的裸 code 兜底有效期。
  *
  * ⚠ 有的宿主（如 agent2api 3.7.4）在 method:"code" 的回调里只把从回调地址里抽出来的
  *   **裸 code** 传回来（state 被剥掉）—— 这样就没法用 state 去查 pendingManual。
- *   所以 authorize() 时顺手记下最近一次（30 分钟有效，take 过即作废），
- *   粘贴内容里没有 state 时用它兜底。
+ *   所以每次 authorize() 把本次的 state / guid 存在**该次登录自己的闭包**里（30 分钟有效，
+ *   take 过即作废）；粘贴内容里没有 state 时用本次登录的暂存兜底。
+ *   ⚠ 不能用模块级「最近一次」：并发手动登录时较早的流程会错用较新的 state/guid。
  */
 const MANUAL_FALLBACK_TTL_MS = 30 * 60_000
-let lastManual = { state: "", guid: "", at: 0 }
 
 /** 回调地址判据：跳到 marvis_oauth 且带 code= */
 const CALLBACK = /marvis_client_login\/marvis_oauth\?[^#]*\bcode=/i
@@ -216,7 +216,7 @@ function manualPasteLogin(loginType, label, instructions) {
       const url = authorizeUrl(loginType, guid)
       const state = stateOfUrl(url) || guid
       pendingManual.remember(state, guid)
-      lastManual = { state, guid, at: Date.now() }
+      const fallback = { state, at: Date.now() }
       return {
         url,
         method: "code",
@@ -246,11 +246,11 @@ function manualPasteLogin(loginType, label, instructions) {
               throw new Error("登录流程已失效（找不到这次登录的设备标识）。请重新点一次登录。")
             }
           } else {
-            // 宿主只传了裸 code（state 被剥掉）→ 用 authorize() 时暂存的最近一条兜底
-            if (lastManual.state && Date.now() - lastManual.at <= MANUAL_FALLBACK_TTL_MS) {
-              const g = pendingManual.take(lastManual.state)
+            // 宿主只传了裸 code（state 被剥掉）→ 用**本次 authorize()** 暂存的 state/guid 兜底
+            if (fallback.state && Date.now() - fallback.at <= MANUAL_FALLBACK_TTL_MS) {
+              const g = pendingManual.take(fallback.state)
               if (g) {
-                state = lastManual.state
+                state = fallback.state
                 guid = g
               }
             }

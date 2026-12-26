@@ -680,6 +680,8 @@ export async function startServer({
   quiet = true,
 } = {}) {
   ACCOUNTS_FILE = accountsFile
+  // 让同进程里的 QIMEI 页面服务读同一份账号（否则 EXE 里它会去找 magpie 的 plugin-auth.json）
+  process.env.MARVIS_STANDALONE_ACCOUNTS = ACCOUNTS_FILE
   const { REFRESH_LEAD_MS } = await runtime()
   const server = createServer(async (req, res) => {
     try {
@@ -732,13 +734,18 @@ export async function startServer({
 
   // 后台到期续期（微信 token 只有 2 小时）
   const timer = setInterval(() => {
-    const accounts = readAccounts()
-    for (const [name, acct] of Object.entries(accounts)) {
-      if (!validAccount(acct) || !acct.refresh) continue
-      const expires = Number(acct.expires ?? 0)
-      if (expires > 0 && expires - Date.now() <= REFRESH_LEAD_MS) {
-        ensureFresh(name, acct).catch(() => {})
+    try {
+      const accounts = readAccounts()
+      for (const [name, acct] of Object.entries(accounts)) {
+        if (!validAccount(acct) || !acct.refresh || acct.disabled === true) continue
+        const expires = Number(acct.expires ?? 0)
+        if (expires > 0 && expires - Date.now() <= REFRESH_LEAD_MS) {
+          ensureFresh(name, acct).catch(() => {})
+        }
       }
+    } catch (err) {
+      // 账号文件暂时读坏 / 被占用不能让整个网关进程退出；下一轮再试
+      console.error(`[marvis] 后台续期检查失败：${err?.message ?? err}`)
     }
   }, 60_000)
   timer.unref?.()

@@ -212,8 +212,8 @@ function ps1(pid) {
     // (different parameter sets -> AmbiguousParameterSet).
     "Add-Type -Path (Join-Path $PSScriptRoot 'Scan.cs')",
     `$text = [MarvisMemScan]::Scan(${pid}, 'accesstoken=')`,
-    `if ([string]::IsNullOrEmpty($text)) { $text = [MarvisMemScan]::Scan(${pid}, 'accessToken') }`,
-    "$b = [System.Text.Encoding]::UTF8.GetBytes($text)",
+    `$text2 = [MarvisMemScan]::Scan(${pid}, 'accessToken')`,
+    "$b = [System.Text.Encoding]::UTF8.GetBytes($text + [Environment]::NewLine + $text2)",
     "[Console]::Out.Write([Convert]::ToBase64String($b))",
     "",
   ].join("\r\n")
@@ -290,13 +290,14 @@ export function parseLoginState(text) {
   //   `openid=<32>; nickname=<…>; head_img_url=http://thirdqq…; …; accesstoken=<30>; refreshtoken=<32>;`
   //   原来要求 `openid=…;` 紧接 `accesstoken=`，导致登录态就在内存里也匹配不上。
   //   所以中间允许最多 20 个其它 cookie（`[^;]*;` 重复）。
+  // openid 不一定是 QQ 的 32 位 hex（微信 OAuth openid 常带字母/下划线/连字符）→ 按通用 token 形状收
   const cookie =
-    /openid=([0-9A-Fa-f]{16,64});\s*(?:[^;]*;\s*){0,20}?accesstoken=([^;\s]+);\s*(?:[^;]*;\s*){0,20}?refreshtoken=([^;\s]+)/
+    /openid=([^;\s"']{8,128});\s*(?:[^;]*;\s*){0,20}?accesstoken=([^;\s]+);\s*(?:[^;]*;\s*){0,20}?refreshtoken=([^;\s]+)/
   let m = cookie.exec(text)
   // 没有 refreshtoken 的也要认：access/refresh 中间允许再隔若干 cookie
   if (!m) {
     const noRefresh =
-      /openid=([0-9A-Fa-f]{16,64});\s*(?:[^;]*;\s*){0,20}?accesstoken=([^;\s]+)/
+      /openid=([^;\s"']{8,128});\s*(?:[^;]*;\s*){0,20}?accesstoken=([^;\s]+)/
     const m2 = noRefresh.exec(text)
     if (m2) m = m2
   }
@@ -320,7 +321,7 @@ export function parseLoginState(text) {
   }
 
   // 形态 2：`"openid":"...","accessToken":"..."` 结构化串
-  const json = /"openid"\s*:\s*"([0-9A-Fa-f]{16,64})"[\s\S]{0,600}?"accessToken"\s*:\s*"([^"]+)"/
+  const json = /"openid"\s*:\s*"([^"\s]{8,128})"[\s\S]{0,600}?"accessToken"\s*:\s*"([^"]+)"/
   m = json.exec(text)
   if (m) {
     const rt = /"refreshToken"\s*:\s*"([^"]+)"/.exec(text)

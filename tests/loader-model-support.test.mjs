@@ -992,3 +992,127 @@ test("issue #34：上游没给 marvis-actual-model 时，响应头也要写展�
     s.restore()
   }
 })
+
+test("真换模型（hy4-flash）时响应体 model 原样透传，不被 KNOWN_WIRE_MODELS 抹成请求模型", async () => {
+  for (const withHeader of [true, false]) {
+    const headers = { "content-type": "application/json", ...(withHeader ? { "marvis-actual-model": "hy4-flash" } : {}) }
+    const s = stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({
+            id: "chatcmpl-test",
+            object: "chat.completion",
+            model: "hy4-flash",
+            choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+          }),
+          { status: 200, headers },
+        ),
+    )
+    try {
+      const req = requestFor("DeepSeek-V4.1flash-1017")
+      const res = await (await loaderOf()).fetch(req.url, req.init)
+      assert.equal(res.status, 200)
+      assert.equal((await res.json()).model, "hy4-flash", `上游头=${withHeader} 时响应体都不能掩盖真换模型`)
+      if (withHeader) assert.equal(res.headers.get("x-marvis-actual-model"), "hy4-flash")
+    } finally {
+      s.restore()
+    }
+  }
+})
+
+test("备用 / 官方通道：x-marvis-actual-model 写本次请求的展示名，不映射成别的展示名", async () => {
+  const cases = [
+    ["Deepseek-V4.1flash-261017", "deepseek-v4.1-flash-external"],
+    ["deepseek-v4.1-flash-official", "deepseek-v4.1-flash-official"],
+  ]
+  for (const [requested, upstream] of cases) {
+    const s = stubFetch(
+      () =>
+        new Response(
+          JSON.stringify({ id: "x", object: "chat.completion", model: upstream, choices: [] }),
+          { status: 200, headers: { "content-type": "application/json", "marvis-actual-model": upstream } },
+        ),
+    )
+    try {
+      const req = requestFor(requested)
+      const res = await (await loaderOf()).fetch(req.url, req.init)
+      assert.equal(res.status, 200)
+      assert.equal(res.headers.get("x-marvis-actual-model"), requested, `${requested} 的响应头要与请求的展示名一致`)
+      assert.equal(res.headers.get("x-marvis-upstream-model"), upstream === requested ? null : upstream)
+    } finally {
+      s.restore()
+    }
+  }
+})
+
+test("stream:false 的 JSON 成功响应保持 application/json，不被改成 text/event-stream", async () => {
+  const s = stubFetch(() => upstreamOk())
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017", false)
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    assert.match(res.headers.get("content-type") || "", /application\/json/i)
+  } finally {
+    s.restore()
+  }
+})
+
+test("403 短路缓存包含首行配置：改掉「提示词首行替换」后 60 秒内重发同 body 仍重新请求上游", async () => {
+  const prev = process.env.MARVIS_BLOCK_SIG_TEST
+  process.env.MARVIS_BLOCK_SIG_TEST = "1"
+  const uniq = "change-first-line-" + Date.now()
+  const s = stubFetch(() => upstreamError(403, { code: 403, msg: "非法请求", type: "permission_error" }))
+  try {
+    const mk = () => {
+      const req = requestFor("DeepSeek-V4.1flash-1017")
+      const body = JSON.parse(req.init.body)
+      body.messages = [{ role: "system", content: "You are an AI agent powered by DeepSeek." }, ...body.messages]
+      body.messages.push({ role: "user", content: uniq })
+      req.init.body = JSON.stringify(body)
+      return req
+    }
+    const a = mk()
+    const first = await (await loaderOf({ text: "first custom line" })).fetch(a.url, a.init)
+    assert.equal(first.status, 403)
+    const callsAfterFirst = s.calls.length
+    assert.equal(callsAfterFirst, 2, "首次 403 + 兜底重试一次")
+    const b = mk()
+    const second = await (await loaderOf({ text: "second custom line" })).fetch(b.url, b.init)
+    assert.equal(second.status, 403)
+    assert.doesNotMatch((await second.json()).error.message, /本地短路/, "改了首行配置后不应命中旧缓存")
+    assert.equal(s.calls.length, callsAfterFirst + 2, "新配置要重新请求上游（含兜底重试）")
+  } finally {
+    s.restore()
+    if (prev === undefined) delete process.env.MARVIS_BLOCK_SIG_TEST
+    else process.env.MARVIS_BLOCK_SIG_TEST = prev
+  }
+})
+
+test("403 兜底重试成功也回显 model 并写 x-marvis-actual-model", async () => {
+  let n = 0
+  const s = stubFetch(() => {
+    n += 1
+    if (n === 1) return upstreamError(403, { code: 403, msg: "非法请求", type: "permission_error" })
+    return new Response(
+      JSON.stringify({ id: "x", object: "chat.completion", model: "default", choices: [] }),
+      {
+        status: 200,
+        headers: { "content-type": "application/json", "marvis-actual-model": "deepseek-v4.1-flash-official" },
+      },
+    )
+  })
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017")
+    const body = JSON.parse(req.init.body)
+    body.messages = [{ role: "system", content: "You are an AI agent powered by DeepSeek." }, ...body.messages]
+    req.init.body = JSON.stringify(body)
+    const res = await (await loaderOf({ text: "custom fallback line" })).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    assert.equal(s.calls.length, 2)
+    assert.equal((await res.json()).model, "DeepSeek-V4.1flash-1017")
+    assert.equal(res.headers.get("x-marvis-actual-model"), "DeepSeek-V4.1flash-1017")
+    assert.equal(res.headers.get("x-marvis-upstream-model"), "deepseek-v4.1-flash-official")
+  } finally {
+    s.restore()
+  }
+})

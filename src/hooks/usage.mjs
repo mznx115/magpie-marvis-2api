@@ -11,6 +11,9 @@
 import { usage as buildUsage, usageWindow } from "../quota.mjs"
 import { businessHeaders } from "../marvis/protocol.mjs"
 import { BASE } from "../context.mjs"
+import { mkdirSync, writeFileSync } from "node:fs"
+import { homedir } from "node:os"
+import { join } from "node:path"
 
 const WALLET_URL = `${BASE}/v3/marvis_get_wallet`
 
@@ -42,9 +45,6 @@ export function nextResetAt(now = new Date()) {
  */
 function recordFailure(err) {
   try {
-    const { mkdirSync, writeFileSync } = require("node:fs")
-    const { homedir } = require("node:os")
-    const { join } = require("node:path")
     const dir = join(homedir(), ".cache", "magpie")
     mkdirSync(dir, { recursive: true })
     writeFileSync(

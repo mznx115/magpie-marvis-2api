@@ -208,7 +208,24 @@ test.skip("明确不可用模型不会先下载图片", async () => {
 })
 
 test("loopback / 私网 / 云元数据地址在出网前拦截", async () => {
-  for (const url of ["http://127.0.0.1/a.png", "http://169.254.169.254/latest/meta-data", "http://10.0.0.5/a.png", "http://192.168.1.1/a.png", "http://[::1]/a.png"]) {
+    for (const url of [
+      "http://127.0.0.1/a.png",
+      "http://169.254.169.254/latest/meta-data",
+      "http://10.0.0.5/a.png",
+      "http://192.168.1.1/a.png",
+      "http://[::1]/a.png",
+      // IPv4-mapped / IPv4-compatible IPv6 的十六进制写法，以及链路本地 / 组播 IPv6
+      "http://[::ffff:127.0.0.1]/a.png",
+      "http://[::ffff:7f00:1]/a.png",
+      "http://[::ffff:169.254.169.254]/a.png",
+      "http://[::ffff:a9fe:a9fe]/a.png",
+      "http://[::127.0.0.1]/a.png",
+      "http://[::ffff:0:127.0.0.1]/a.png",
+      "http://[fe90::1]/a.png",
+      "http://[fec0::1]/a.png",
+      "http://[ff02::1]/a.png",
+      "http://[64:ff9b::7f00:1]/a.png",
+    ]) {
     const calls = []
     await assert.rejects(
       () => normalizeMessages(
