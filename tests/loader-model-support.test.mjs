@@ -1116,3 +1116,33 @@ test("403 兜底重试成功也回显 model 并写 x-marvis-actual-model", async
     s.restore()
   }
 })
+
+test("issue #34：403 兜底重试成功后，响应头也要写展示名（不能漏过收尾）", async () => {
+  let n = 0
+  const s = stubFetch(() => {
+    n += 1
+    if (n === 1) return upstreamError(403, { code: 4100406, msg: "非法请求" })
+    return new Response(
+      JSON.stringify({
+        id: "chatcmpl-retry",
+        object: "chat.completion",
+        model: "deepseek-v4.1-flash-external",
+        choices: [{ index: 0, message: { role: "assistant", content: "pong" }, finish_reason: "stop" }],
+      }),
+      { status: 200, headers: { "content-type": "text/event-stream" } },
+    )
+  })
+  try {
+    const req = requestFor("DeepSeek-V4.1flash-1017")
+    // 带 system 才能触发「首行兜底」重试
+    const body = JSON.parse(req.init.body)
+    body.messages = [{ role: "system", content: "You are a helpful assistant." }, ...body.messages]
+    req.init.body = JSON.stringify(body)
+    const res = await (await loaderOf()).fetch(req.url, req.init)
+    assert.equal(res.status, 200)
+    assert.ok(s.calls.length >= 2, "应当重试过一次")
+    assert.equal(res.headers.get("x-marvis-actual-model"), "DeepSeek-V4.1flash-1017")
+  } finally {
+    s.restore()
+  }
+})

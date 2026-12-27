@@ -64,6 +64,8 @@
 
   /* 账号卡片 */
   .sec-tools { display:flex; align-items:center; gap:10px; }
+  .mini-sel { font-size:12.5px; padding:3px 6px; border-radius:8px; border:1px solid rgba(148,163,184,.5);
+              background:rgba(255,255,255,.75); color:#334155; max-width:190px; }
   .mini-chk { font-size:12.5px; color:#475569; display:flex; align-items:center; gap:4px; }
   .srv-row { display:grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap:10px; align-items:center;
              padding:8px 0; border-bottom:1px solid rgba(15,23,42,.06); font-size:13px; }
@@ -279,6 +281,7 @@ powershell -ExecutionPolicy Bypass -File "$env:TEMP\get-official-qimei.ps1"</pre
     <div class="sec-head">
       <div class="sec-title">后端模型（实测）</div>
       <div class="sec-tools">
+        <select id="servedAcct" class="mini-sel" title="用哪个账号去探测（探测是拿真 token 发一条极小请求）"></select>
         <button id="servedRefresh" class="ghost mini">立即探测</button>
         <label class="mini-chk"><input type="checkbox" id="servedAll"> 显示全部（含无权限）</label>
         <span class="hint" id="servedAt"></span>
@@ -697,11 +700,14 @@ let servedPoll = null
 
 async function loadServed(refresh) {
   const all = $("servedAll") && $("servedAll").checked
-  const q = refresh ? ("?refresh=1" + (all ? "&all=1" : "")) : ""
+  const acc = $("servedAcct") && $("servedAcct").value
+  const q = refresh ? ("?refresh=1" + (all ? "&all=1" : "") + (acc ? "&account=" + encodeURIComponent(acc) : "")) : ""
   try {
     const r = await fetch("api/served" + q, { cache: "no-store" })
     const d = await r.json()
     servedRows = d.rows || []
+    servedAcctAt = d.at || null
+    renderServedAccounts(d)
     renderServed(d)
     // 探测是后台跑的：还在探就 2 秒后再问一次，直到 probing 变 false（最多轮 90 次 = 3 分钟）
     if (servedPoll) { clearTimeout(servedPoll); servedPoll = null }
@@ -711,6 +717,19 @@ async function loadServed(refresh) {
   } catch (e) {
     $("served").innerHTML = '<div class="err">读取失败：' + esc(e) + '</div>'
   }
+}
+
+// 探测用的账号下拉：options 来自服务端的 accounts（plugin-auth.json 里的 marvis 账号）
+function renderServedAccounts(d) {
+  const sel = $("servedAcct")
+  if (!sel) return
+  const list = d.accounts || []
+  const current = sel.value || d.accountKey || d.account || ""
+  const want = current || (list[0] && (list[0].key || list[0].name)) || ""
+  sel.innerHTML =
+    list.map((a) => `<option value="${esc(a.key || a.name)}">${esc(a.name)}</option>`).join("") ||
+    '<option value="">（无账号）</option>'
+  if (want && list.some((a) => (a.key || a.name) === want)) sel.value = want
 }
 
 // 「一致 / 同族」的展示口径：
@@ -771,6 +790,7 @@ function renderServed(d) {
 }
 
 $("servedRefresh").onclick = () => loadServed(true)
+$("servedAcct").onchange = () => loadServed(true)   // 换账号就立刻用新账号重探
 
 $("servedAll").onchange = () => {
   renderServed({ at: servedRows.length ? new Date().toISOString() : null, probing: false })
@@ -802,6 +822,7 @@ async function copyTg() {
 }
 $("tgCopy").onclick = () => { copyTg() }
 
+let servedAcctAt = null
 let loadingAccounts = false
 async function loadAccounts() {
   if (loadingAccounts) return
