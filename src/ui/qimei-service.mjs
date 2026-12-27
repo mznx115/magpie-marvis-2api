@@ -366,12 +366,39 @@ async function probeOneSlot(acct, slot) {
   return { status: r.status, served }
 }
 
+/** 可选的探测账号列表（页面下拉用） */
+function probeAccountChoices() {
+  const { auth, standalone } = gatewayAccounts()
+  return Object.entries(auth)
+    .filter(([k, ent]) => k.startsWith("marvis") && ent && typeof ent === "object" && !(standalone && ent.disabled === true))
+    .map(([key, ent]) => {
+      const m = ent?.metadata || {}
+      return { key, name: String(ent?.accountId || m.nickname || key), openid: String(m.openid || ent?.uid || "") }
+    })
+}
+
 async function probeServed(opts = {}) {
   const list = (opts.slots && opts.slots.length ? opts.slots : defaultSlots()).slice(0, 40)
   const { auth, standalone } = gatewayAccounts()
   const entries = Object.entries(auth).filter(([k, v]) => k.startsWith("marvis") && v && typeof v === "object" && !(standalone && v.disabled === true))
   if (!entries.length) throw new Error("没有可用的 marvis 账号")
-  const [key, ent] = entries[0]
+  // 选号：opts.account 可以是 key（marvis / marvis#xxx）或 openid；都不给就用第一个
+  let picked = entries[0]
+  if (opts.account) {
+    const want = String(opts.account).toLowerCase()
+    const hit = entries.find(([k, e]) => {
+      const m = e?.metadata || {}
+      return (
+        k.toLowerCase() === want ||
+        String(e?.accountId || "").toLowerCase() === want ||
+        String(e?.uid || "").toLowerCase() === want ||
+        String(m.openid || "").toLowerCase() === want
+      )
+    })
+    if (!hit) throw new Error(`没找到账号：${opts.account}`)
+    picked = hit
+  }
+  const [key, ent] = picked
   const meta0 = ent.metadata || {}
   const acct = {
     openid: String(meta0.openid || ent.uid || ""),
@@ -392,17 +419,25 @@ async function probeServed(opts = {}) {
       map[slot] = { served: "", status: 0, error: String(e?.message ?? e).slice(0, 120), same: false }
     }
   }
-  const out = { at: new Date().toISOString(), account: ent.accountId || key, map }
+  const out = { at: new Date().toISOString(), account: String(ent.accountId || meta0.nickname || key), accountKey: key, map }
   servedCache = out
   try { writeFileSync(servedFile(), JSON.stringify(out, null, 2)) } catch {}
   return out
 }
 
-function servedPayload(refresh, all) {
-  const cache = readServedCache()
+function servedPayload(refresh, all, account) {
+  let cache = readServedCache()
   const stale = !cache || !cache.at || Date.now() - Date.parse(cache.at) > SERVED_TTL_MS
+  // 换了账号：旧结果不再算数（探测结果是「那个号」的视角），当作没探过
+  if (cache && account) {
+    const same = cache.accountKey ? cache.accountKey === account : cache.account === account
+    if (!same) cache = null // 旧格式没记 key，也按「不是同一个号」处理
+  }
+  // 手动「立即探测」= 探**全部**槽位（用户期望点一次就全有）；
+  // 后台 6 小时的自动探测才只探 DeepSeek 家族（省请求）。
+  const slots = refresh ? allSlots() : defaultSlots()
   if ((refresh || stale) && !servedProbing) {
-    servedProbing = probeServed({ slots: all ? allSlots() : defaultSlots() })
+    servedProbing = probeServed({ slots, account })
       .catch(() => {})
       .finally(() => { servedProbing = null })
   }
@@ -418,7 +453,14 @@ function servedPayload(refresh, all) {
       probed: !!rec,
     }
   })
-  return { at: cache?.at || null, account: cache?.account || null, probing: !!servedProbing, stale, rows }
+  return {
+    at: cache?.at || null,
+    account: cache?.account || null,
+    accounts: probeAccountChoices(),
+    probing: !!servedProbing,
+    stale,
+    rows,
+  }
 }
 
 /** 账号列表 + 额度（magpie 的 plugin-auth.json / logins.json + 上游钱包） */
@@ -697,7 +739,9 @@ async function handle(req, res) {
     try {
       const refresh = /[?&]refresh=1/.test(url)
       const all = /[?&]all=1/.test(url)
-      sendJson(res, 200, servedPayload(refresh, all))
+      const mAcc = /[?&]account=([^&]*)/.exec(url)
+      const account = mAcc ? decodeURIComponent(mAcc[1]) : ""
+      sendJson(res, 200, servedPayload(refresh, all, account))
     } catch (e) {
       sendJson(res, 500, { ok: false, error: String(e?.message ?? e).slice(0, 200) })
     }
