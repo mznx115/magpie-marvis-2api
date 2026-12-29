@@ -6,11 +6,11 @@
       "date": "2026-12-29",
       "forks": 1,
       "open_issues": 0,
-      "others": 5,
+      "others": 7,
       "packages": 0,
       "scripts": 0,
-      "stars": 0,
-      "total": 5
+      "stars": 1,
+      "total": 7
     }
   ],
   "latest": {
@@ -18,23 +18,23 @@
     "checksums": 0,
     "forks": 1,
     "open_issues": 0,
-    "others": 5,
+    "others": 7,
     "packages": 0,
     "scripts": 0,
-    "stars": 0,
-    "total": 5,
+    "stars": 1,
+    "total": 7,
     "versions": {
       "qimei-exe-v1": {
         "assets": {
-          "marvis-qimei.exe": 5
+          "marvis-qimei.exe": 7
         },
         "checksums": 0,
-        "others": 5,
+        "others": 7,
         "packages": 0,
         "scripts": 0,
-        "total": 5
+        "total": 7
       }
     }
   },
-  "updated": "2026-12-29T03:45:57Z"
+  "updated": "2026-12-29T12:45:40Z"
 }
